@@ -136,6 +136,8 @@ p,li,.hint,.tale,.lore,.cheer{text-wrap:pretty}
 .slot.unk{color:var(--ink-2);background:var(--linen-lo)}
 .slot.unk .lbl{font-weight:400}
 .slot.known{background:var(--linen-hi);box-shadow:inset 0 -3px 0 var(--sage)}
+@media (prefers-reduced-motion:no-preference){.slot.known{animation:slotIn .9s ease-out}}
+@keyframes slotIn{0%{background:#F6DE9A;box-shadow:inset 0 -3px 0 #D4AF37,0 0 14px 2px rgba(244,201,93,.75)}100%{background:var(--linen-hi);box-shadow:inset 0 -3px 0 var(--sage),0 0 0 0 rgba(244,201,93,0)}}
 .slot .q{font-weight:700;font-size:var(--fs-sm);line-height:16px;color:var(--ink-2)}
 .mobile .slot .lbl{display:none}
 
@@ -678,7 +680,14 @@ const Sound = (() => {
     [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => { const t = t0 + i * 0.13; [[1, 0.06], [2, 0.02], [3.01, 0.008]].forEach(([m, a]) => { const o = osc('sine', f * m), g = ac.createGain(); env(g, t, 0.06, a, 1.6); chain(o, g, master); o.start(t); o.stop(t + 1.8); }); });
   }
   function setMuted(m) { muted = m; store.set('muted', m); if (ac && master) master.gain.setTargetAtTime(m ? 0 : 0.9, ac.currentTime, 0.02); }
-  return { init, rustle, clink, hum, fizz, pour, thud, crack, chime, setMuted, get muted() { return muted; } };
+  function shimmer() {
+    if (!ok()) return; const t0 = ac.currentTime;
+    [1318.5, 1567.98, 1975.53, 2637.02].forEach((f, i) => {
+      const t = t0 + i * 0.07; const o = osc('sine', f), g = ac.createGain();
+      env(g, t, 0.01, 0.045 - i * 0.006, 0.9); chain(o, g, master); o.start(t); o.stop(t + 1);
+    });
+  }
+  return { init, rustle, clink, hum, fizz, pour, thud, crack, chime, shimmer, setMuted, get muted() { return muted; } };
 })();
 
 /* =====================================================================
@@ -1173,7 +1182,7 @@ function createEngine(main, fx, cb) {
   const uvBuf = document.createElement('canvas'); const uctx = uvBuf.getContext('2d');
   const moteSprite = makeMoteSprite();
   const E = {
-    W: 1, H: 1, dpr: 1, L: null, kase: null, sheets: [], stains: [], floaters: [], particles: [], drops: [], motes: [],
+    W: 1, H: 1, dpr: 1, L: null, kase: null, sheets: [], stains: [], floaters: [], particles: [], drops: [], motes: [], reveals: [], wisps: [],
     ptr: { x: -1e4, y: -1e4, type: 'mouse', overUI: true }, tool: 'hand', tuner: { warmth: 0.55, uv: 0.8, motes: 0.5 },
     selected: -1, obs: [], dwell: [], inSig: [false, false, false], lastHum: 0, seal: null, flick: 1, flickV: 0, shake: 0,
     dealT0: 0, hover: -1, running: true, last: performance.now(), light: { x: 60, y: 40 }, wood: null,
@@ -1224,7 +1233,7 @@ function createEngine(main, fx, cb) {
     rebuildSheets();
   }
   function setCase(kase) {
-    E.kase = kase; E.stains = []; E.floaters = []; E.drops = []; E.selected = -1; E.seal = null;
+    E.kase = kase; E.stains = []; E.floaters = []; E.drops = []; E.reveals = []; E.wisps = []; E.selected = -1; E.seal = null;
     E.obs = [0, 1, 2].map(() => ({ ven: false, sig: false })); E.dwell = [0, 1, 2].map(() => ({ ven: 0, sig: 0 })); E.inSig = [false, false, false];
     E.dealT0 = performance.now() / 1000 - (reduced() ? 10 : 0); rebuildSheets();
   }
@@ -1249,7 +1258,10 @@ function createEngine(main, fx, cb) {
     const seed = Math.random() * 100;
     E.drops.push({ x, y, t0: t, color: onBloom ? '#c9ffb0' : '#cfe8ff' });
     if (onBloom) {
-      const sc = sh.sp.scent; E.stains.push({ sheet: i, x: lx, y: ly, color: SCENT_STAIN[sc], t0: t, maxR: 24 + Math.random() * 10, seed });
+      const sc = sh.sp.scent; const maxR = 24 + Math.random() * 10;
+      const fingers = Array.from({ length: 6 + Math.floor(Math.random() * 4) }, (_, k) => ({ a: (k / 8) * TAU + Math.random() * 0.6, len: maxR * (0.35 + Math.random() * 0.6), w: 1.6 + Math.random() * 1.6, ph: Math.random() * TAU }));
+      E.stains.push({ sheet: i, x: lx, y: ly, color: SCENT_STAIN[sc], t0: t, maxR, seed, fingers });
+      if (!reduced()) E.wisps.push({ x, y, t0: t + 0.15, color: SCENT_STAIN[sc], ph: Math.random() * TAU });
       E.floaters.push({ x, y: y - 10, t0: t + 0.25, text: '✦ ' + SCENTS[sc], color: shade(SCENT_STAIN[sc], 0.55) });
       Sound.fizz(); cb.onDrop(i, sc);
     } else {
@@ -1277,7 +1289,7 @@ function createEngine(main, fx, cb) {
         if (hit && !E.inSig[i] && t - E.lastHum > 1.6) { Sound.hum(E.obs[i].sig ? 0.45 : 1); E.lastHum = t; }
         E.inSig[i] = hit;
       }
-      if (hit) { E.dwell[i][key] += dt; if (E.dwell[i][key] > 0.35 && !E.obs[i][key]) { E.obs[i][key] = true; cb.onObserve(i, key); } }
+      if (hit) { E.dwell[i][key] += dt; if (E.dwell[i][key] > 0.35 && !E.obs[i][key]) { E.obs[i][key] = true; startReveal(i, key); cb.onObserve(i, key); } }
     }
   }
   function update(dt, t) {
@@ -1288,8 +1300,9 @@ function createEngine(main, fx, cb) {
       m.x += (m.vx * dt + Math.sin(t * 0.4 + m.ph) * 0.15) / E.W; m.y += (m.vy * dt + Math.cos(t * 0.3 + m.ph) * 0.1) / E.H;
       if (m.x < -0.02) m.x = 1.02; if (m.x > 1.02) m.x = -0.02; if (m.y < -0.02) m.y = 1.02; if (m.y > 1.02) m.y = -0.02;
     }
-    E.particles = E.particles.filter((p) => { p.life -= dt; p.vy += 260 * dt; p.vx *= 0.985; p.x += p.vx * dt; p.y += p.vy * dt; return p.life > 0; });
+    E.particles = E.particles.filter((p) => { p.life -= dt; p.vy += (p.g != null ? p.g : 260) * dt; p.vx *= 0.985; p.x += p.vx * dt; p.y += p.vy * dt; return p.life > 0; });
     E.floaters = E.floaters.filter((f) => t - f.t0 < 2.6);
+    E.reveals = E.reveals.filter((v) => t - v.t0 < 2.6); E.wisps = E.wisps.filter((w) => t - w.t0 < 2.8);
     E.drops = E.drops.filter((d) => t - d.t0 < 1.2);
     E.shake *= Math.pow(0.002, dt);
     const h = E.tool === 'hand' && !E.ptr.overUI ? sheetAt(E.ptr.x, E.ptr.y, t) : -1; E.hover = h;
@@ -1306,6 +1319,19 @@ function createEngine(main, fx, cb) {
       ctx.globalCompositeOperation = 'multiply';
       const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, R * 1.15);
       g.addColorStop(0, rgbStr(hexRgb(s.color), 0.42)); g.addColorStop(0.7, rgbStr(hexRgb(s.color), 0.26)); g.addColorStop(1, rgbStr(hexRgb(s.color), 0.5));
+      if (s.fingers) { // the scent wicks along the paper's fibres in uneven fingers
+        const gr = reduced() ? 1 : easeOut((age - 0.3) / 2.2); ctx.lineCap = 'round';
+        for (const f of s.fingers) {
+          if (gr <= 0) break; const L = f.len * gr, r0 = R * 0.8, N = 7;
+          for (let j = 0; j < N; j++) {
+            const u0 = j / N, u1 = (j + 1) / N;
+            const pt = (u) => { const d = r0 + L * u, a = f.a + Math.sin(u * 4 + f.ph) * 0.12; return [s.x + Math.cos(a) * d, s.y + Math.sin(a) * d]; };
+            const [x0, y0] = pt(u0), [x1, y1] = pt(u1);
+            ctx.strokeStyle = rgbStr(hexRgb(s.color), 0.5 * (1 - u0 * 0.6)); ctx.lineWidth = f.w * 1.2 * (1 - u0 * 0.7);
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+          }
+        }
+      }
       blobPath(ctx, s.x, s.y, R, s.seed); ctx.fillStyle = g; ctx.fill();
       ctx.strokeStyle = rgbStr(hexRgb(s.color), 0.55); ctx.lineWidth = 1.1; ctx.stroke();
       ctx.globalCompositeOperation = 'source-over';
@@ -1778,6 +1804,78 @@ function createEngine(main, fx, cb) {
     if (!S.doneFired && e >= 3.0) { S.doneFired = true; if (S.success) S.persist = true; S.onDone && S.onDone(S.success); }
     if (!S.success && e > 4.2) E.seal = null;
   }
+  // ---------- discovery motion ----------
+  const GOLD = '#F4C95D';
+  function startReveal(i, key) {
+    const t = performance.now() / 1000; E.reveals.push({ sheet: i, key, t0: t, caseAt: E.kase });
+    if (key === 'ven') Sound.shimmer();
+    if (key === 'sig' && !reduced() && E.sheets[i]) { // a few sparks of the sigil's own colour drift up
+      const r = sheetRect(i, t), k = r.w / 300, b = E.sheets[i].lay.blooms[0], c = hexRgb(SIGIL_COLORS[E.sheets[i].sp.sigilColor][1]);
+      for (let n = 0; n < 16; n++) { const a = Math.random() * TAU, sp = 30 + Math.random() * 70; E.particles.push({ x: r.x + b.x * k + Math.cos(a) * b.r * k * 0.6, y: r.y + b.y * k + Math.sin(a) * b.r * k * 0.6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, g: -30, life: 0.8 + Math.random() * 0.7, s: 0.8 + Math.random() * 1.3, c: c.map((v) => v + (255 - v) * 0.4) }); }
+    }
+  }
+  function goldVen(sh) { // the vein layer recoloured to gold, made once per sheet
+    if (sh.goldVen) return sh.goldVen;
+    const c = document.createElement('canvas'); c.width = sh.ven.width; c.height = sh.ven.height; const x = c.getContext('2d');
+    x.drawImage(sh.ven, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = GOLD; x.fillRect(0, 0, c.width, c.height);
+    return (sh.goldVen = c);
+  }
+  function drawReveals(ctx, t) {
+    if (!E.kase || E.sheets.length !== 3) return;
+    const still = reduced();
+    for (const v of E.reveals) {
+      if (v.caseAt !== E.kase) continue;
+      const e = t - v.t0, sh = E.sheets[v.sheet]; if (e < 0 || !sh) continue;
+      const r = sheetRect(v.sheet, t), k = r.w / 300, b = sh.lay.blooms[0], cx = r.x + b.x * k, cy = r.y + b.y * k;
+      const far = Math.max(Math.hypot(cx - r.x, cy - r.y), Math.hypot(cx - r.x - r.w, cy - r.y), Math.hypot(cx - r.x, cy - r.y - r.h), Math.hypot(cx - r.x - r.w, cy - r.y - r.h));
+      ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip(); ctx.globalCompositeOperation = 'lighter';
+      if (v.key === 'ven') {
+        // gold traces outward through the veins from the bloom, a bright front leading, then fades
+        const R = still ? far + 40 : (far + 40) * easeOut(e / 1.3);
+        const a = still ? (e < 0.25 ? e / 0.25 : clamp(1 - (e - 0.9) / 1.2, 0, 1)) : (e < 0.12 ? e / 0.12 : clamp(1 - (e - 1.2) / 1.2, 0, 1));
+        const img = goldVen(sh);
+        ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip(); ctx.globalAlpha = 0.65 * a; ctx.filter = 'blur(2.5px)'; ctx.drawImage(img, r.x, r.y, r.w, r.h); ctx.filter = 'none'; ctx.globalAlpha = a; ctx.drawImage(img, r.x, r.y, r.w, r.h); ctx.restore();
+        if (!still && e < 1.5) {
+          const band = 34, fa = clamp(1 - e / 1.5, 0, 1);
+          ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.arc(cx, cy, Math.max(0, R - band), 0, TAU, true); ctx.clip('evenodd');
+          ctx.globalAlpha = fa; ctx.filter = 'blur(4px)'; ctx.drawImage(img, r.x, r.y, r.w, r.h); ctx.filter = 'none'; ctx.drawImage(img, r.x, r.y, r.w, r.h); ctx.drawImage(img, r.x, r.y, r.w, r.h);
+          const fg = ctx.createRadialGradient(cx, cy, Math.max(0, R - band), cx, cy, R); fg.addColorStop(0, 'rgba(255,200,90,0)'); fg.addColorStop(1, `rgba(255,214,120,${0.22 * fa})`);
+          ctx.fillStyle = fg; ctx.fillRect(r.x, r.y, r.w, r.h); ctx.restore();
+        }
+      } else {
+        // the sigil blooms out of the flower's heart in its own colour, a ring rippling ahead of it
+        const col = SIGIL_COLORS[sh.sp.sigilColor][1], rgb = hexRgb(col);
+        const grow = still ? 1 : easeOut(e / 0.75), sc = still ? 1 : 0.6 + 0.4 * grow;
+        const a = still ? (e < 0.25 ? e / 0.25 : clamp(1 - (e - 0.9) / 1.2, 0, 1)) : (e < 0.1 ? e / 0.1 : clamp(1 - (e - 1.1) / 1.3, 0, 1));
+        ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, (far + 20) * grow), 0, TAU); ctx.clip();
+        ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
+        ctx.globalAlpha = 0.95 * a; ctx.drawImage(sh.sig, r.x, r.y, r.w, r.h); ctx.restore();
+        const hg = ctx.createRadialGradient(cx, cy, 0, cx, cy, b.r * k * 1.6); hg.addColorStop(0, rgbStr(rgb, 0.35 * a)); hg.addColorStop(1, rgbStr(rgb, 0));
+        ctx.fillStyle = hg; ctx.fillRect(cx - b.r * k * 1.6, cy - b.r * k * 1.6, b.r * k * 3.2, b.r * k * 3.2);
+        if (!still) for (let n = 0; n < 2; n++) {
+          const u = clamp((e - n * 0.18) / 1.0, 0, 1); if (u <= 0 || u >= 1) continue;
+          ctx.strokeStyle = rgbStr(rgb.map((c) => c + (255 - c) * 0.5), 0.75 * (1 - u)); ctx.lineWidth = 3 * (1 - u) + 0.5;
+          ctx.beginPath(); ctx.arc(cx, cy, b.r * k * (0.5 + 2.6 * easeOut(u)), 0, TAU); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+  function drawWisps(ctx, t) {
+    for (const w of E.wisps) {
+      const e = t - w.t0; if (e < 0) continue;
+      const rise = 95 * easeOut(e / 2.4), a = (e < 0.3 ? e / 0.3 : 1) * clamp(1 - (e - 1.3) / 1.3, 0, 1); if (a <= 0) continue;
+      const rgb = hexRgb(w.color).map((c) => c + (255 - c) * 0.5);
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (let s = 0; s < 3; s++) {
+        const off = (s - 1) * 7, ph = w.ph + s * 2.1; const pts = [];
+        for (let j = 0; j <= 18; j++) { const u = j / 18; pts.push([w.x + off * (1 - u * 0.4) + Math.sin(u * 5.5 + ph + e * 2.2) * (3 + 13 * u), w.y - 6 - rise * u * (0.75 + s * 0.12)]); }
+        const stroke = (lw, al) => { ctx.lineWidth = lw; ctx.strokeStyle = rgbStr(rgb, al * a); ctx.beginPath(); pts.forEach(([x, y], j) => (j ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); };
+        stroke(7, 0.08); stroke(2.2, 0.28); stroke(0.9, 0.45);
+      }
+      ctx.restore();
+    }
+  }
   function renderFx(t) {
     const ctx = fctx; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, fx.width, fx.height); ctx.setTransform(E.dpr, 0, 0, E.dpr, 0, 0);
     const show = !E.ptr.overUI && E.ptr.x > -1000;
@@ -1794,6 +1892,7 @@ function createEngine(main, fx, cb) {
       ctx.save(); ctx.globalAlpha = a; ctx.font = `bold ${E.L && E.L.mobile ? 15 : 17}px "Atkinson Hyperlegible", sans-serif`; ctx.textAlign = 'center';
       ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 6; ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y - 12 - e * 18); ctx.restore();
     }
+    drawReveals(ctx, t); drawWisps(ctx, t);
     if (show && E.tool === 'uv' && E.uvLantern) drawLantern(ctx, E.uvLantern, t);
     if (show && E.tool === 'lens') drawLens(ctx, t);
     if (show && E.tool === 'pipette') drawPipette(ctx, E.ptr, t);
@@ -1801,7 +1900,7 @@ function createEngine(main, fx, cb) {
     drawSeal(ctx, t);
     if (E.particles.length) {
       ctx.globalCompositeOperation = 'lighter';
-      for (const p of E.particles) { const a = clamp(p.life / 0.8, 0, 1); ctx.fillStyle = `rgba(255,${200 + Math.random() * 40 | 0},110,${a})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, TAU); ctx.fill(); }
+      for (const p of E.particles) { const a = clamp(p.life / 0.8, 0, 1); ctx.fillStyle = p.c ? rgbStr(p.c, a) : `rgba(255,${200 + Math.random() * 40 | 0},110,${a})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, TAU); ctx.fill(); }
       ctx.globalCompositeOperation = 'source-over';
     }
   }
@@ -1829,7 +1928,7 @@ function createEngine(main, fx, cb) {
         setTimeout(() => {
           if (E.kase !== caseAt || E.obs[i][key]) return;
           E.obs[i][key] = true; if (key === 'sig') { Sound.hum(1); E.lastHum = performance.now() / 1000; }
-          cb.onObserve(i, key);
+          startReveal(i, key); cb.onObserve(i, key);
         }, 450);
       }
     },
