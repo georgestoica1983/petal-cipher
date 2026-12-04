@@ -385,6 +385,14 @@ button.stag{border:0;padding:0;font:inherit;color:inherit;text-align:inherit;lef
 button.stag .num,button.stag .slot{height:100%}
 button.sitem{width:100%;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;font:inherit;color:inherit}
 button.sitem.on{background:var(--honey-wash)}
+.sitem.out{position:relative;overflow:hidden;pointer-events:none;animation:sOut .3s ease-in forwards}
+.sitem.out::after{content:'';position:absolute;left:6px;right:6px;top:50%;height:1.5px;background:#6b2a1e;border-radius:1px;transform-origin:left;animation:sStrike .13s ease-out both}
+@keyframes sOut{0%,42%{max-height:64px;min-height:48px;opacity:1}100%{max-height:0;min-height:0;padding-top:0;padding-bottom:0;border-bottom-width:0;opacity:0}}
+@keyframes sStrike{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.sitem.in{animation:sIn .26s ease-out both}
+@keyframes sIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.sitem.out{display:none}.sitem.in{animation:none}}
+.still .sitem.out{display:none}.still .sitem.in,.still .slot.known{animation:none}
 button.sitem:hover{background:rgb(212 175 55 / .12)}
 /* errors and confirmations next to their action */
 .seal-note{margin:0 0 var(--space-2);padding:var(--space-2) var(--space-3);border-radius:var(--r-sm);background:var(--amber-wash);box-shadow:inset 0 0 0 1px rgb(185 119 42 / .45);font-size:var(--fs-xs);line-height:1.45;color:var(--ink);display:flex;gap:var(--space-2)}
@@ -1182,7 +1190,7 @@ function createEngine(main, fx, cb) {
   const uvBuf = document.createElement('canvas'); const uctx = uvBuf.getContext('2d');
   const moteSprite = makeMoteSprite();
   const E = {
-    W: 1, H: 1, dpr: 1, L: null, kase: null, sheets: [], stains: [], floaters: [], particles: [], drops: [], motes: [], reveals: [], wisps: [],
+    W: 1, H: 1, dpr: 1, L: null, kase: null, sheets: [], stains: [], floaters: [], particles: [], drops: [], motes: [], reveals: [], wisps: [], leaving: null, tag: { text: null, t0: 0 },
     ptr: { x: -1e4, y: -1e4, type: 'mouse', overUI: true }, tool: 'hand', tuner: { warmth: 0.55, uv: 0.8, motes: 0.5 },
     selected: -1, obs: [], dwell: [], inSig: [false, false, false], lastHum: 0, seal: null, flick: 1, flickV: 0, shake: 0,
     dealT0: 0, hover: -1, running: true, last: performance.now(), light: { x: 60, y: 40 }, wood: null,
@@ -1232,10 +1240,21 @@ function createEngine(main, fx, cb) {
     }
     rebuildSheets();
   }
+  function folderPoint() { // where a cured sheet is filed: the dossier panel, or its button on phones
+    const vis = (el) => { if (!el) return null; const q = el.getBoundingClientRect(); return q.width > 0 && q.right > 0 && q.left < E.W && q.bottom > 0 && q.top < E.H ? q : null; };
+    const q = vis(document.querySelector('.panel.dossier')) || vis(document.querySelector('.topbar .iconbtn'));
+    return q ? { x: q.left + q.width / 2, y: q.top + Math.min(q.height / 2, 140) } : { x: 40, y: 30 };
+  }
   function setCase(kase) {
+    const now = performance.now() / 1000;
+    E.leaving = null;
+    if (E.kase && E.sheets.length === 3 && E.L && !reduced()) {
+      const ok = !!(E.seal && E.seal.success && E.seal.persist);
+      E.leaving = { t0: now, stains: E.stains, to: folderPoint(), sheets: E.sheets.map((sh, i) => ({ c: sh.base, r: sheetRect(i, now), filed: ok && i === E.selected, tag: i === E.selected && E.tag.text ? { ...E.tag } : null })) };
+    }
     E.kase = kase; E.stains = []; E.floaters = []; E.drops = []; E.reveals = []; E.wisps = []; E.selected = -1; E.seal = null;
     E.obs = [0, 1, 2].map(() => ({ ven: false, sig: false })); E.dwell = [0, 1, 2].map(() => ({ ven: 0, sig: 0 })); E.inSig = [false, false, false];
-    E.dealT0 = performance.now() / 1000 - (reduced() ? 10 : 0); rebuildSheets();
+    E.dealT0 = now + (E.leaving ? 0.7 : 0) - (reduced() ? 10 : 0); rebuildSheets();
   }
 
   // ---------- input ----------
@@ -1352,6 +1371,57 @@ function createEngine(main, fx, cb) {
     }
     ctx.restore();
   }
+  // a paper remedy tag tied to the chosen sheet with string: it drops in, then swings to rest
+  function drawTag(ctx, r, tag, t) {
+    const k = r.w / 300, e = Math.max(0, t - tag.t0), still = reduced();
+    const px = r.x + 74 * k, py = r.y + 318 * k;
+    const drop = still ? 1 : easeOut(e / 0.3);
+    const se = Math.max(0, e - 0.22), swing = still ? 0 : 0.5 * Math.exp(-se * 1.5) * Math.sin(se * 7.2);
+    const fs = Math.max(7, 10.5 * k), maxW = r.w * 0.6;
+    ctx.save(); ctx.globalAlpha = still ? clamp(e / 0.2, 0, 1) : clamp(e / 0.08, 0, 1);
+    ctx.font = `italic 600 ${fs}px Fraunces, Georgia, serif`;
+    const words = tag.text.split(' '), lines = [''];
+    for (const w of words) { const tryL = (lines[lines.length - 1] + ' ' + w).trim(); if (ctx.measureText(tryL).width > maxW - 14 && lines[lines.length - 1]) lines.push(w); else lines[lines.length - 1] = tryL; }
+    const tw = Math.min(maxW, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16), th = lines.length * fs * 1.15 + 14, cut = 7, Ls = 22 * k + 6;
+    ctx.translate(px, py - (1 - drop) * 60 * k); ctx.rotate(0.07 + swing);
+    ctx.strokeStyle = '#7a5a34'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(1.5, Ls * 0.5, 0, Ls); ctx.stroke();
+    ctx.translate(0, Ls);
+    const shape = () => { ctx.beginPath(); ctx.moveTo(-tw / 2 + cut, 0); ctx.lineTo(tw / 2 - cut, 0); ctx.lineTo(tw / 2, cut); ctx.lineTo(tw / 2, th); ctx.lineTo(-tw / 2, th); ctx.lineTo(-tw / 2, cut); ctx.closePath(); };
+    ctx.save(); ctx.shadowColor = 'rgba(20,10,4,0.45)'; ctx.shadowBlur = 5; ctx.shadowOffsetX = 3; ctx.shadowOffsetY = 4; shape(); ctx.fillStyle = '#EADBB8'; ctx.fill(); ctx.restore();
+    shape(); ctx.strokeStyle = 'rgba(90,60,30,0.55)'; ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.fillStyle = '#C9A15A'; ctx.beginPath(); ctx.arc(0, 5, 3.2, 0, TAU); ctx.fill(); ctx.fillStyle = '#5a4026'; ctx.beginPath(); ctx.arc(0, 5, 1.5, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#3a2614'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    lines.forEach((l, j) => ctx.fillText(l, 0, 11 + j * fs * 1.15));
+    ctx.restore();
+    // the pin it hangs from
+    ctx.save(); ctx.fillStyle = '#B08A45'; ctx.beginPath(); ctx.arc(px, py, 2.2, 0, TAU); ctx.fill(); ctx.restore();
+  }
+  // the finished case leaves the desk: the cured sheet is filed into the dossier, the others swept aside
+  function drawLeaving(ctx, t) {
+    const Lv = E.leaving, e = t - Lv.t0; if (e > 1.0) { E.leaving = null; return; }
+    const keep = E.stains; E.stains = Lv.stains;
+    Lv.sheets.forEach((s, i) => {
+      const r = s.r, cx0 = r.x + r.w / 2, cy0 = r.y + r.h / 2; let cx, cy, rot, sc, a;
+      if (s.filed) {
+        const lift = easeOut(e / 0.15), u = clamp((e - 0.12) / 0.68, 0, 1), m = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        cx = lerp(cx0, Lv.to.x, m); cy = lerp(cy0, Lv.to.y, m) - Math.sin(m * Math.PI) * 40; rot = -0.22 * m; sc = (1 + 0.03 * lift) * lerp(1, 0.18, m); a = clamp(1 - (u - 0.8) / 0.2, 0, 1);
+      } else {
+        const u = easeIn(clamp((e - 0.05 - i * 0.07) / 0.6, 0, 1));
+        cx = cx0 + u * (E.W - r.x + 60); cy = cy0 + u * 40; rot = u * 0.35; sc = 1; a = 1;
+      }
+      if (a <= 0) return;
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(sc, sc);
+      ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 22; ctx.shadowOffsetX = 10; ctx.shadowOffsetY = 16;
+      ctx.fillStyle = '#d8c8a8'; ctx.fillRect(-r.w / 2 + 2, -r.h / 2 + 2, r.w - 4, r.h - 4); ctx.shadowColor = 'transparent';
+      ctx.drawImage(s.c, -r.w / 2, -r.h / 2, r.w, r.h);
+      const lr = { x: -r.w / 2, y: -r.h / 2, w: r.w, h: r.h, settled: true };
+      drawStains(ctx, i, lr, t);
+      if (s.filed) { ctx.strokeStyle = 'rgba(212,175,55,0.9)'; ctx.lineWidth = 3 / sc; ctx.strokeRect(lr.x - 4, lr.y - 4, lr.w + 8, lr.h + 8); }
+      if (s.tag) drawTag(ctx, lr, { text: s.tag.text, t0: -1e9 }, t);
+      ctx.restore();
+    });
+    E.stains = keep;
+  }
   function renderMain(t) {
     const ctx = mctx, W = E.W, H = E.H, L = E.L; if (!L) return;
     ctx.setTransform(E.dpr, 0, 0, E.dpr, 0, 0);
@@ -1367,7 +1437,9 @@ function createEngine(main, fx, cb) {
       ctx.drawImage(sh.base, r.x, r.y - lift, r.w, r.h);
       drawStains(ctx, i, r, t);
       drawSelection(ctx, r, t, E.selected === i);
+      if (E.selected === i && E.tag.text && r.settled) drawTag(ctx, r, E.tag, t);
     }
+    if (E.leaving) drawLeaving(ctx, t);
     // candlelight falloff (multiply) + warm bloom
     const lx = E.light.x, ly = E.light.y, fl = E.flick;
     const tint = [255, lerp(246, 214, warm), lerp(232, 160, warm)];
@@ -1933,7 +2005,8 @@ function createEngine(main, fx, cb) {
       }
     },
     setTuner(tn) { E.tuner = { ...tn }; },
-    setSelected(i) { E.selected = i; },
+    setSelected(i) { if (i !== E.selected && E.tag.text) E.tag.t0 = performance.now() / 1000; E.selected = i; },
+    setTag(text) { if (text !== E.tag.text) E.tag = { text: text || null, t0: performance.now() / 1000 }; },
     startSeal(x, y, success, onDone, track) { E.seal = { t0: performance.now() / 1000, x, y, success, onDone, track, seed: Math.random() * 100, persist: false, ox: (Math.random() - 0.5) * 6, oy: (Math.random() - 0.5) * 6 }; Sound.pour(); },
     destroy() { E.running = false; offArt(); main.removeEventListener('pointerdown', onDown); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerdown', onMove); },
   };
@@ -2049,6 +2122,21 @@ function Tome({ L, expanded, setExpanded, open, obs, onTagRemedy, kase, inert })
     if (sc.length && !sc.includes(s.scent)) return false;
     return true;
   });
+  // species that drop out of the list are struck through and fold away; newcomers fade in
+  const ids = list.map((s) => s.id), idKey = ids.join(',');
+  const prevIds = useRef(ids);
+  const [moving, setMoving] = useState({ out: [], in: [] });
+  useEffect(() => {
+    const prev = prevIds.current; prevIds.current = ids;
+    const cur = new Set(ids), had = new Set(prev);
+    const out = prev.filter((id) => !cur.has(id)), inn = ids.filter((id) => !had.has(id));
+    if (!out.length && !inn.length) return;
+    setMoving({ out: out.length <= 60 ? out : [], in: inn.length < ids.length ? inn : [] });
+    const tm = setTimeout(() => setMoving({ out: [], in: [] }), 340);
+    return () => clearTimeout(tm);
+  }, [idKey]);
+  const outSet = new Set(moving.out), inSet = new Set(moving.in), listSet = new Set(ids);
+  const rows = CATALOG.filter((s) => listSet.has(s.id) || outSet.has(s.id));
   const pick = (id) => { setSel(id); Sound.rustle(0.9); };
   const apply = (i) => {
     const o = obs[i]; setVen(o.ven != null ? [o.ven] : []); setSig(o.sig != null ? [o.sig] : []); setSc(o.scent != null ? [o.scent] : []); Sound.rustle(0.6);
@@ -2087,13 +2175,15 @@ function Tome({ L, expanded, setExpanded, open, obs, onTagRemedy, kase, inert })
               </div>
               <div className="count">{list.length === CATALOG.length ? <>All <b>{CATALOG.length}</b> species shown</> : <><b>{list.length}</b> of {CATALOG.length} species match</>}</div>
               <div className="slist">
-                {list.map((s) => (
-                  <button type="button" key={s.id} className={'sitem' + (sel === s.id ? ' on' : '')} onClick={() => pick(s.id)} aria-pressed={sel === s.id}>
+                {rows.map((s) => {
+                  const inner = <>
                     <span className="sw" aria-hidden="true" style={{ background: GROUPS[s.group].color }} />
                     <span className="nm"><i translate="no">{s.latin}</i><span>{s.common}, {GROUPS[s.group].petals} {GROUPS[s.group].shape} petals</span></span>
                     <span className="ic" aria-hidden="true"><VenIcon v={s.venation} /><SigIcon s={s.sigil} c={SIGIL_COLORS[s.sigilColor][1]} /><ScentIcon c={s.scent} /></span>
-                  </button>
-                ))}
+                  </>;
+                  if (!listSet.has(s.id)) return <div key={s.id} className="sitem out" aria-hidden="true">{inner}</div>;
+                  return <button type="button" key={s.id} className={'sitem' + (sel === s.id ? ' on' : '') + (inSet.has(s.id) ? ' in' : '')} onClick={() => pick(s.id)} aria-pressed={sel === s.id}>{inner}</button>;
+                })}
                 {!list.length && <div className="empty"><span>No folio has every checked trait.</span><button className="btn sm" onClick={clear}>Clear Filters</button></div>}
               </div>
             </div>
@@ -2406,6 +2496,7 @@ function App() {
   useEffect(() => { engRef.current && engRef.current.setTool(tool); }, [tool]);
   useEffect(() => { engRef.current && engRef.current.setTuner(tuner); store.set('tuner', tuner); }, [tuner]);
   useEffect(() => { engRef.current && engRef.current.setSelected(selSheet); }, [selSheet]);
+  useEffect(() => { engRef.current && engRef.current.setTag(selRemedy); }, [selRemedy]);
   useEffect(() => { store.set('ledger', ledger); }, [ledger]);
   useEffect(() => {
     if (mode !== 'audit' || !audit || report) return;
@@ -2473,7 +2564,7 @@ function App() {
   const toggleMute = () => { const m = !muted; setMuted(m); Sound.setMuted(m); if (!m) Sound.clink(); };
 
   return (
-    <div className={L.mobile ? 'mobile' : ''} style={{ position: 'absolute', inset: 0 }}>
+    <div className={(L.mobile ? 'mobile' : '') + (tuner.still ? ' still' : '')} style={{ position: 'absolute', inset: 0 }}>
       <a className="skip" href="#case" onClick={(e) => { e.preventDefault(); const el = document.querySelector(L.mobile ? '.stag' : '.choices button'); if (el) el.focus(); }}>Skip to the Case</a>
       <header className="topbar" inert={tomeExp ? '' : undefined}>
         <div className="brand"><h1 translate="no">Petal-Cipher</h1>{L.W >= 1200 && <span>a herbarium of occult afflictions</span>}</div>
