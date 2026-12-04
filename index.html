@@ -2062,6 +2062,7 @@ function createEngine(main, fx, cb) {
     },
     setTuner(tn) { E.tuner = { ...tn }; },
     setSelected(i) { if (i !== E.selected && E.tag.text) E.tag.t0 = performance.now() / 1000; E.selected = i; },
+    markObs(list) { list.forEach((o, i) => { if (E.obs[i]) { E.obs[i].ven = o.ven != null; E.obs[i].sig = o.sig != null; } }); },
     setTag(text) { if (text !== E.tag.text) E.tag = { text: text || null, t0: performance.now() / 1000 }; },
     startSeal(x, y, success, onDone, track) { E.seal = { t0: performance.now() / 1000, x, y, success, onDone, track, seed: Math.random() * 100, persist: false, ox: (Math.random() - 0.5) * 6, oy: (Math.random() - 0.5) * 6 }; Sound.pour(); },
     destroy() { E.running = false; offArt(); main.removeEventListener('pointerdown', onDown); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerdown', onMove); },
@@ -2580,10 +2581,15 @@ function App() {
     const iv = setInterval(() => setNow(Date.now()), 1000);
     return () => { eng.destroy(); window.removeEventListener('resize', onResize); clearInterval(iv); };
   }, []);
+  useEffect(() => {
+    if (mode !== 'daily' || result || !kase.dailyKey) return;
+    const done = store.get('daily', null); if (done && done.key === kase.dailyKey) return;
+    store.set('dailyProgress', { key: kase.dailyKey, obs, stats: { ...stats, elapsed: Date.now() - stats.start } });
+  }, [now, obs, stats, mode, result, kase]);
   const firstLayout = useRef(true);
   useEffect(() => { if (firstLayout.current) { firstLayout.current = false; return; } engRef.current && engRef.current.setLayout(L, vp.W, vp.H, vp.dpr); }, [L]);
   const firstCase = useRef(true);
-  useEffect(() => { if (firstCase.current) { firstCase.current = false; return; } engRef.current && engRef.current.setCase(kase); Sound.rustle(1.2); }, [kase]);
+  useEffect(() => { if (firstCase.current) { firstCase.current = false; return; } if (engRef.current) { engRef.current.setCase(kase); if (kase.resume) engRef.current.markObs(kase.resume); } Sound.rustle(1.2); }, [kase]);
   useEffect(() => { engRef.current && engRef.current.setTool(tool); }, [tool]);
   useEffect(() => { engRef.current && engRef.current.setTuner(tuner); store.set('tuner', tuner); }, [tuner]);
   useEffect(() => { engRef.current && engRef.current.setSelected(selSheet); }, [selSheet]);
@@ -2627,6 +2633,7 @@ function App() {
             const st = store.get('dailyStreak', { last: null, count: 0, best: 0 });
             const count = st.last === prevDayKey(key) ? st.count + 1 : st.last === key ? st.count : 1;
             store.set('dailyStreak', { last: key, count, best: Math.max(st.best, count) });
+            store.set('dailyProgress', null);
             store.set('daily', { key, res, log: stats.log, wrong: stats.wrong, streak: count, best: Math.max(st.best, count) });
           }
         }
@@ -2655,8 +2662,14 @@ function App() {
   function startDaily(force) {
     if (mode === 'audit' && force !== true) { setLeaveTo('daily'); setConfirmLeave(true); return; }
     const key = dayKey(), k = { ...makeDaily(key), dailyKey: key };
+    const done = store.get('daily', null), pg = store.get('dailyProgress', null);
+    const resume = (!done || done.key !== key) && pg && pg.key === key ? pg : null;
+    if (resume) k.resume = resume.obs;
     setSeedInUrl(null); setMode('daily'); setAudit(null); setReport(null); setCaseNo(dailyNumber(key)); loadCase(k); setDrawer(null);
-    const done = store.get('daily', null);
+    if (resume) { // carry on where they left off: same findings, same wrong seals, the clock resumes
+      setObs(resume.obs); setStats({ ...newStats(), ...resume.stats, start: Date.now() - (resume.stats.elapsed || 0) });
+      toast('Welcome back. Today\'s case is as you left it: your findings, wrong seals and time are kept.');
+    }
     setDailyCard(done && done.key === key ? done : null);
   }
   function backToCasebook() { setDailyCard(null); setMode('casebook'); setCaseNo(ledger.solved + 1); loadCase(genCase(freeRng)); }
