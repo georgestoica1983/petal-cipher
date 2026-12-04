@@ -141,6 +141,30 @@ p,li,.hint,.tale,.lore,.cheer{text-wrap:pretty}
 .clue{margin:var(--space-2) 0;padding:6px 8px;border-left:3px solid var(--honey,#C69C4E);background:rgb(198 156 78 / .1);font-size:var(--fs-sm);line-height:1.35}
 .clue span{display:block;font-size:var(--fs-xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
 .clue.forger{border-left-color:#7d2b30;background:rgb(125 43 48 / .08)}
+.clue.rule{border-left-color:#4f5a7a;background:rgb(79 90 122 / .08)}
+.clue .oilnote{display:block;margin-top:2px}
+.dstats .bell b{font-variant-numeric:tabular-nums lining-nums}
+.dstats .bell.late b{color:#8a2a2f}
+.tool .oil{position:absolute;top:3px;left:6px;font-style:normal;font-size:9px;letter-spacing:1px;line-height:1;color:#c9b8ff}
+.tool.spent{opacity:.55}
+.tool.spent .oil{font-size:var(--fs-xs);letter-spacing:0;color:var(--on-dark)}
+.modal.chapter .chap-num{font-size:var(--fs-xs);font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);margin-bottom:var(--space-1)}
+.modal.chapter h2{margin-bottom:var(--space-3)}
+.modal.chapter .soft{color:var(--ink-2);font-size:var(--fs-sm)}
+.modal.chapter .cases{display:flex;flex-direction:column;gap:var(--space-3);margin:var(--space-3) 0}
+.chap-track{list-style:none;display:flex;gap:var(--space-2);padding:0;margin:var(--space-3) 0}
+.chap-track li{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:var(--fs-sm);border:2px dashed var(--line-strong);color:var(--ink-2);margin:0}
+.chap-track li.cur{outline:2px solid var(--honey-deep);outline-offset:2px}
+.chap-track li.gold,.seal-medal.gold{background:radial-gradient(circle at 35% 30%,#f6dc8a,#b8862b 70%);border:2px solid #8a6216;color:#3b2a08}
+.chap-track li.silver,.seal-medal.silver{background:radial-gradient(circle at 35% 30%,#f2f2ee,#9a9a94 70%);border:2px solid #6c6c66;color:#2a2a26}
+.chap-track li.bronze,.seal-medal.bronze{background:radial-gradient(circle at 35% 30%,#e9b38a,#9a5a2e 70%);border:2px solid #6e3c18;color:#2e1606}
+.seal-medal{position:absolute;top:var(--space-5);right:var(--space-6);width:58px;height:58px;border-radius:50%;display:grid;place-items:center;font:700 24px/1 var(--font-heading);box-shadow:0 2px 6px rgb(0 0 0 / .25)}
+.seal-medal{animation:medalIn .6s var(--ease-out) both .2s}
+.modal.report.chapter h2,.modal.report.chapter .chap-num{padding-right:70px}
+@keyframes medalIn{from{transform:scale(.3) rotate(-30deg);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.seal-medal{animation:none!important}}
+.still .seal-medal{animation:none!important}
+.chap-pick{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .slot svg{width:16px;height:16px;flex:none}
 .slot .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-weight:700}
 .slot.unk{color:var(--ink-2);background:var(--linen-lo)}
@@ -582,7 +606,7 @@ const PATRONS = ['Widow Agatha Thorne', 'Elias Fennimore', 'Miss Clementine Rook
 const VILLAGES = ['Hollowmere', 'Wychcombe', 'Saint Bride-under-Fell', 'Cinderford Marsh', 'Little Gravesend', 'Ashwell Priory', 'Morrow Green', 'Fennick Hythe'];
 const ARCHIVISTS = ['Prof. Hesper Quillfeather', 'A. Mandrake-Lowe', 'Sister Bryony of Ashwell', 'Dr. Corvin Tallowmere', 'Lady Euphemia Rusk', 'Thaddeus Nightjar', 'M. Verbena Coil', 'Archivist Oriel Fane', 'Rev. Ambrose Hollin', 'Juniper Saltmarsh', 'Percival Gloam', 'Odessa Brackenridge'];
 
-function genCase(rng, gi) {
+function genCase(rng, gi, opts = {}) {
   if (gi == null) gi = Math.floor(rng() * GROUPS.length);
   const trio = [0, 1, 2].map((k) => CATALOG[gi * 3 + k]);
   const j = Math.floor(rng() * 3), symptom = trio[j].symptom;
@@ -591,10 +615,11 @@ function genCase(rng, gi) {
   const target = pair[ti], twin = pair[1 - ti], third = trio.find((x) => x !== target && x !== twin);
   // the clue that tells the 2 candidates apart: a fact about the patron, or a mark remembered from an earlier sprig
   let clue;
-  if (rng() < 0.55) clue = { kind: 'harm', cond: twin.harm };
+  const rc = rng(); // always drawn, so seeded cases stay the same whatever the options
+  if (opts.clue ? opts.clue === 'harm' : rc < 0.55) clue = { kind: 'harm', cond: twin.harm };
   else { const ts = TRAITS.filter((t) => target[t] !== twin[t]); const t = ts[Math.floor(rng() * ts.length)]; clue = { kind: 'trait', trait: t, value: target[t] }; }
   let forged = null;
-  if (rng() < 0.4) {
+  if (rng() < (opts.forge != null ? opts.forge : 0.4)) {
     const t = TRAITS[Math.floor(rng() * 3)]; const opts = [0, 1, 2, 3].filter((v) => v !== target[t]);
     forged = { venation: target.venation, sigil: target.sigil, scent: target.scent, [t]: opts[Math.floor(rng() * opts.length)] };
   }
@@ -607,9 +632,36 @@ function genCase(rng, gi) {
   return {
     uid: Math.floor(rng() * 1e9), group: gi, targetId: target.id, twinId: twin.id, sheets, correctSheet: order.indexOf(0), remedies,
     patron: PATRONS[Math.floor(rng() * PATRONS.length)], village: VILLAGES[Math.floor(rng() * VILLAGES.length)], symptom,
-    clue, forgery: !!forged, harmRemedy: clue.kind === 'harm' ? twin.remedy : null,
+    clue, forgery: !!forged && opts.warn !== false, forged: !!forged, harmRemedy: clue.kind === 'harm' ? twin.remedy : null,
   };
 }
+/* The casebook campaign: 6 chapters of 3 cases, each adding one rule to the last. */
+const CHAPTERS = [
+  { title: "The Apprentice's Desk", opts: { clue: 'trait', forge: 0 },
+    rule: 'The ailment points to 2 look-alikes. A mark someone remembers from an earlier sprig tells you which one is the cure.',
+    letter: 'Welcome to the bench. In the tome, every ailment is eased by 2 look-alikes. In this chapter, each patron remembers a mark from a sprig that once helped them: match it in the tome, then prove the sheet by ruling out the other 2.' },
+  { title: 'Never For', opts: { clue: 'harm', forge: 0 },
+    rule: 'The note is a fact about the patron. One of the 2 herbs is never given to such people, and its tag lies among the remedies.',
+    letter: 'Patrons forget what they took. Now the dossier tells you who they are instead. Each herb in the tome carries a warning, "Never for…". Rule out the herb your patron must never take. Its remedy tag still waits among the others, and it will curdle the wax.' },
+  { title: "The Forger's Hand", opts: { forge: 1 },
+    rule: 'Every case hides a counterfeit that copies 2 of the cure’s 3 marks. Check all 3 marks before you trust a sheet.',
+    letter: 'A forger has been at the archive. In every case this chapter, one sheet is a counterfeit that copies 2 of the true cure’s marks, never all 3. One matching mark proves nothing now: check each mark of the sheet you mean to seal.' },
+  { title: 'Unsigned Work', opts: { forge: 0.5, warn: false },
+    rule: 'The Guild no longer warns you. A forgery may or may not lie on the desk.',
+    letter: 'The Guild has stopped flagging the forger’s work. In some cases a counterfeit lies on your desk, in others none does, and the dossier won’t say which. Prove every sheet as if one were there.' },
+  { title: 'Two Drops of Moon-Oil', opts: { forge: 0.5, warn: false }, rules: { moonOil: 2 },
+    rule: 'The moon-lantern holds oil for 2 looks per case. Spend them where the lens and the pipette can’t settle it.',
+    letter: 'Moon-oil is running short. The lantern now lights only 2 looks per case. The lens and the pipette are still free: use them first, and save the lantern for the sheets they can’t tell apart.' },
+  { title: 'The Midnight Bell', opts: { forge: 0.5, warn: false }, rules: { moonOil: 2, bell: 150 },
+    rule: 'Seal each cure within 2½ minutes. If the bell tolls first, the patron goes elsewhere and a new case is dealt.',
+    letter: 'The last chapter. Patrons arrive near midnight and won’t wait past the bell: seal each cure within 2½ minutes, with the moon-oil still rationed. If the bell tolls, the case is lost and a new patron takes the chair.' },
+];
+const CH_SEALS = [[780, 'Gold seal'], [630, 'Silver seal'], [0, 'Bronze seal']];
+const chapterSeal = (total) => CH_SEALS.find(([min]) => total >= min)[1];
+const newCampaign = () => ({ ch: 0, results: [], best: {}, seen: -1, done: false });
+const chapterCase = (ch) => ({ ...genCase(freeRng, null, CHAPTERS[ch].opts), rules: CHAPTERS[ch].rules || null, chapter: ch });
+const casebookCase = (c) => (c && !c.done ? chapterCase(c.ch) : genCase(freeRng));
+const fmtClock = (s) => `${Math.floor(s / 60)}:${pad2(Math.floor(s % 60))}`;
 function isoWeekKey(d = new Date()) {
   const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   const day = date.getUTCDay() || 7;
@@ -751,7 +803,12 @@ const Sound = (() => {
       env(g, t, 0.01, 0.045 - i * 0.006, 0.9); chain(o, g, master); o.start(t); o.stop(t + 1);
     });
   }
-  return { init, rustle, clink, hum, fizz, pour, thud, crack, chime, shimmer, setMuted, get muted() { return muted; } };
+  function toll() {
+    if (!ok()) return; const t0 = ac.currentTime;
+    [0, 1.1, 2.2].forEach((d, k) => { const t = t0 + d; [[1, 0.09, 3.2], [2.4, 0.04, 2.2], [3.01, 0.03, 1.6], [4.1, 0.015, 1]].forEach(([m, a, dec]) => {
+      const o = osc('sine', 196 * m), g = ac.createGain(); env(g, t, 0.004, a * (1 - k * 0.2), dec); chain(o, g, master); o.start(t); o.stop(t + dec + 0.1); }); });
+  }
+  return { init, rustle, clink, hum, fizz, pour, thud, crack, chime, shimmer, toll, setMuted, get muted() { return muted; } };
 })();
 
 /* =====================================================================
@@ -1308,7 +1365,7 @@ function createEngine(main, fx, cb) {
       const ok = !!(E.seal && E.seal.success && E.seal.persist);
       E.leaving = { t0: now, stains: E.stains, to: folderPoint(), sheets: E.sheets.map((sh, i) => ({ c: sh.base, r: sheetRect(i, now), filed: ok && i === E.selected, tag: i === E.selected && E.tag.text ? { ...E.tag } : null })) };
     }
-    E.kase = kase; E.stains = []; E.floaters = []; E.drops = []; E.reveals = []; E.wisps = []; E.selected = -1; E.seal = null;
+    E.kase = kase; E.oil = kase.rules && kase.rules.moonOil != null ? kase.rules.moonOil : Infinity; E.stains = []; E.floaters = []; E.drops = []; E.reveals = []; E.wisps = []; E.selected = -1; E.seal = null;
     E.obs = [0, 1, 2].map(() => ({ ven: false, sig: false })); E.dwell = [0, 1, 2].map(() => ({ ven: 0, sig: 0 })); E.inSig = [false, false, false];
     E.dealT0 = now + (E.leaving ? 0.7 : 0) - (reduced() ? 10 : 0); rebuildSheets();
   }
@@ -1364,7 +1421,7 @@ function createEngine(main, fx, cb) {
         if (hit && !E.inSig[i] && t - E.lastHum > 1.6) { Sound.hum(E.obs[i].sig ? 0.45 : 1); E.lastHum = t; }
         E.inSig[i] = hit;
       }
-      if (hit) { E.dwell[i][key] += dt; if (E.dwell[i][key] > 0.35 && !E.obs[i][key]) { E.obs[i][key] = true; startReveal(i, key); cb.onObserve(i, key); } }
+      if (hit) { E.dwell[i][key] += dt; if (E.dwell[i][key] > 0.35 && !E.obs[i][key] && (key !== 'sig' || E.oil > 0)) { E.obs[i][key] = true; if (key === 'sig') E.oil--; startReveal(i, key); cb.onObserve(i, key); } }
     }
   }
   function update(dt, t) {
@@ -2054,8 +2111,8 @@ function createEngine(main, fx, cb) {
         // register on a short timer so keyboard and tap use never depends on frame rate
         const key = E.tool === 'lens' ? 'ven' : 'sig', caseAt = E.kase;
         setTimeout(() => {
-          if (E.kase !== caseAt || E.obs[i][key]) return;
-          E.obs[i][key] = true; if (key === 'sig') { Sound.hum(1); E.lastHum = performance.now() / 1000; }
+          if (E.kase !== caseAt || E.obs[i][key] || (key === 'sig' && E.oil <= 0)) return;
+          E.obs[i][key] = true; if (key === 'sig') E.oil--; if (key === 'sig') { Sound.hum(1); E.lastHum = performance.now() / 1000; }
           startReveal(i, key); cb.onObserve(i, key);
         }, 450);
       }
@@ -2275,10 +2332,11 @@ function Tome({ L, expanded, setExpanded, open, obs, onTagRemedy, kase, inert })
   );
 }
 
-function Dossier({ L, kase, caseLabel, selSheet, setSel, selRemedy, setRemedy, onSeal, sealing, stats, now, sealRef, open, obs, onHelp, sealNote, inert }) {
+function Dossier({ L, kase, caseLabel, selSheet, setSel, selRemedy, setRemedy, onSeal, sealing, stats, now, sealRef, open, obs, onHelp, sealNote, inert, rules, oilLeft, chapter, onChapters }) {
   const sym = SYMPTOMS[kase.symptom]; const g = GROUPS[kase.group];
   const secs = Math.max(0, Math.floor((now - stats.start) / 1000));
   const mins = Math.floor(secs / 60); const calmTime = mins < 1 ? 'under a minute' : mins === 1 ? '1 minute' : `${mins} minutes`;
+  const bellLeft = rules && rules.bell ? Math.max(0, rules.bell - (now - stats.start) / 1000) : null;
   const found = obs.reduce((a, o) => a + (o.ven != null) + (o.sig != null) + (o.scent != null), 0);
   const style = L.mobile ? {} : { left: L.dossier.x, top: L.dossier.y, width: L.dossier.w, maxHeight: L.dossier.h };
   return (
@@ -2292,6 +2350,8 @@ function Dossier({ L, kase, caseLabel, selSheet, setSel, selRemedy, setRemedy, o
         <p className="clue"><span>Of note</span>{kase.clue.kind === 'harm' ? CONDITIONS[kase.clue.cond].tale
           : <>A herbalist's sprig eased them a little before it crumbled. {kase.clue.trait === 'venation' ? <>Under a lens its veins ran in a <b>{VENATIONS[kase.clue.value]}</b>.</> : kase.clue.trait === 'sigil' ? <>Under the moon it woke a <b>{SIGILS[kase.clue.value]}</b>.</> : <>Crushed, it smelled of <b>{SCENTS[kase.clue.value]}</b>.</>}</>}</p>
         {kase.forgery && <p className="clue forger"><span>Beware</span>A forger has slipped a counterfeit among these sheets. It copies 2 of the true marks, never all 3.</p>}
+        {chapter != null && <p className="clue rule"><span>Chapter {chapter + 1}: {CHAPTERS[chapter].title}</span>{CHAPTERS[chapter].rule}
+          {oilLeft != null && <b className="oilnote"> Moon-oil left: {oilLeft} of {rules.moonOil}.</b>}</p>}
         <p className="hint">3 look-alikes lie on your desk: {g.surface.toLowerCase()}. In the tome, 2 of them ease this ailment. Let the note above tell you which is the cure, then prove its sheet by ruling out the others with your instruments.</p>
         <div className="evidence"><div className="lab"><span>Evidence gathered</span><b>{found} of 9</b></div><div className="track" role="progressbar" aria-valuemin="0" aria-valuemax="9" aria-valuenow={found} aria-label="Evidence gathered"><i style={{ transform: `scaleX(${found / 9})` }} /></div></div>
         <ol className="steps">
@@ -2311,7 +2371,8 @@ function Dossier({ L, kase, caseLabel, selSheet, setSel, selRemedy, setRemedy, o
             <div className="seal-spot" ref={sealRef}>{sealing ? '' : 'Seal here'}</div>
           </div></li>
         </ol>
-        <div className="dstats"><span>At the desk <b>{calmTime}</b></span><span>Inspections <b>{stats.reveals}</b></span><span>Drops <b>{stats.drops}</b></span></div>
+        <div className="dstats">{bellLeft != null ? <span className={'bell' + (bellLeft < 30 ? ' late' : '')}>Bell tolls in <b role="timer" aria-live={bellLeft < 30 && Math.floor(bellLeft) % 10 === 0 ? 'polite' : 'off'}>{fmtClock(Math.ceil(bellLeft))}</b></span> : <span>At the desk <b>{calmTime}</b></span>}<span>Inspections <b>{stats.reveals}</b></span><span>Drops <b>{stats.drops}</b></span></div>
+        {onChapters && <button className="howto" onClick={onChapters}>Replay a Chapter</button>}
         {L.mobile && <button className="howto" onClick={onHelp}>How to Play</button>}
         <div className="seal-dock">
           {sealNote && <p className="seal-note" role="alert"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><circle cx="10" cy="10" r="8" /><path d="M10 6v5" /><circle cx="10" cy="14" r=".6" fill="currentColor" /></svg><span>{sealNote}</span></p>}
@@ -2355,6 +2416,7 @@ function Modal({ onClose, dismissable = true, backdropClose = true, labelledBy, 
     const onCancel = (e) => { e.preventDefault(); if (dismissable) closeRef.current(); };
     d.addEventListener('cancel', onCancel);
     if (!d.open) { try { d.showModal(); } catch (e) { d.setAttribute('open', ''); } }
+    const pref = d.querySelector('[data-autofocus]'); if (pref) pref.focus();
     return () => { d.removeEventListener('cancel', onCancel); try { if (d.open) d.close(); } catch (e) {} };
   }, []);
   return (
@@ -2473,6 +2535,73 @@ function DailyCard({ d, now, onClose }) {
   );
 }
 
+function ChapterLetter({ ch, onClose }) {
+  const c = CHAPTERS[ch];
+  return (
+    <Modal onClose={onClose} labelledBy="chap-h" describedBy="chap-d" className="confirm chapter">
+      <div className="chap-num">Chapter {ch + 1} of {CHAPTERS.length}</div>
+      <h2 id="chap-h">{c.title}</h2>
+      <p id="chap-d">{c.letter}</p>
+      <p className="clue rule"><span>{ch === 0 ? 'The rule' : 'New rule'}</span>{c.rule}</p>
+      {ch > 0 && <p className="soft">Everything from earlier chapters can still turn up. 3 cases make the chapter.</p>}
+      <div className="btns"><button className="btn primary" onClick={onClose}>{ch === 0 ? 'Open the Casebook' : 'Begin the Chapter'}</button></div>
+    </Modal>
+  );
+}
+
+function ChapterTrack({ camp, cur }) {
+  return (
+    <ol className="chap-track" aria-label="Chapters">
+      {CHAPTERS.map((c, i) => { const b = camp.best[i]; const seal = b ? chapterSeal(b) : null;
+        return <li key={i} className={(seal ? seal.split(' ')[0].toLowerCase() : '') + (i === cur ? ' cur' : '')} aria-label={`Chapter ${i + 1}, ${c.title}: ${seal ? seal + ', best ' + b + ' of 900' : 'not yet sealed'}`}><span aria-hidden="true">{i + 1}</span></li>; })}
+    </ol>
+  );
+}
+
+function ChapterPicker({ camp, onPick, onClose }) {
+  return (
+    <Modal onClose={onClose} labelledBy="pick-h" className="confirm chapter">
+      <button className="closex" onClick={onClose} aria-label="Close">×</button>
+      <h2 id="pick-h">Replay a Chapter</h2>
+      <p>Replay any chapter under its own rules to improve its seal. Afterwards, the Casebook goes back to the classic rules.</p>
+      <ChapterTrack camp={camp} cur={-1} />
+      <div className="chap-pick">{CHAPTERS.map((c, i) => <button key={i} className="btn sm" onClick={() => onPick(i)}>{i + 1}. {c.title}{camp.best[i] ? ` · ${camp.best[i]}` : ''}</button>)}</div>
+    </Modal>
+  );
+}
+
+function ChapterReport({ rep, camp, onNext, onReplay, onPick }) {
+  const total = rep.results.reduce((a, r) => a + r.total, 0);
+  const prev = camp.best[rep.ch] || 0, isBest = total > prev;
+  const seal = chapterSeal(total), last = rep.ch === CHAPTERS.length - 1 || camp.replaying;
+  const shown = { ...camp, best: { ...camp.best, [rep.ch]: Math.max(prev, total) } };
+  const finale = rep.ch === CHAPTERS.length - 1 && !camp.replaying;
+  return (
+    <Modal onClose={onNext} backdropClose={false} labelledBy="chrep-h" describedBy="chrep-d" className="report chapter">
+      <div className="chap-num">Chapter {rep.ch + 1} of {CHAPTERS.length} · {CHAPTERS[rep.ch].title}</div>
+      <h2 id="chrep-h">{finale ? 'The Casebook Is Sealed' : 'Chapter Sealed'}</h2>
+      <div className="sub" id="chrep-d">{finale ? 'Every chapter is done. The Guild names you a Master Archivist. ' : ''}3 patrons cured for <span className="fig">{total}</span> of <span className="fig">900</span>, earning a <b>{seal.toLowerCase()}</b>{isBest && prev > 0 ? ', your best on this chapter' : ''}.</div>
+      <div className={'seal-medal ' + seal.split(' ')[0].toLowerCase()} aria-hidden="true">{rep.ch + 1}</div>
+      <div className="cases">
+        {rep.results.map((r, i) => (
+          <div className="case-row" key={i} role="group" aria-label={`Case ${ROMAN[i]}, ${r.latin}: accuracy ${r.acc}, reasoning ${r.eff}, speed ${r.spd}, total ${r.total} of 300`}>
+            <span className="nm">{ROMAN[i]}. <i translate="no">{r.latin}</i></span><span className="tot">{r.total}<span className="of"> / 300</span></span>
+            <div className="vals"><span>Accuracy <b>{r.acc}</b></span><span>Reasoning <b>{r.eff}</b></span><span>Speed <b>{r.spd}</b></span></div>
+          </div>
+        ))}
+      </div>
+      <p className="soft">Gold needs <span className="fig">780</span>, silver <span className="fig">630</span>.{prev > 0 && !isBest ? ` Your best here is ${prev}.` : ''}</p>
+      <ChapterTrack camp={shown} cur={rep.ch} />
+      {finale && <><p>From here the Casebook deals cases under the classic rules. You can replay any chapter to improve its seal:</p>
+        <div className="chap-pick">{CHAPTERS.map((c, i) => <button key={i} className="btn sm" onClick={() => onPick(i)}>{i + 1}. {c.title}</button>)}</div></>}
+      <div className="btns">
+        <button className="btn primary" data-autofocus onClick={onNext}>{last ? 'Play On' : `Begin Chapter ${rep.ch + 2}`}</button>
+        <button className="btn" onClick={onReplay}>Replay This Chapter</button>
+      </div>
+    </Modal>
+  );
+}
+
 function AuditReport({ audit, onClose, onReplay }) {
   const total = audit.results.reduce((a, r) => a + r.total, 0);
   const rng = mulberry32(audit.seed ^ 0xa11ce);
@@ -2522,7 +2651,11 @@ function App() {
   const L = useMemo(() => computeLayout(vp.W, vp.H), [vp]);
   const [mode, setMode] = useState('casebook');
   const [audit, setAudit] = useState(null);
-  const [kase, setKase] = useState(() => genCase(freeRng));
+  const [camp, setCamp] = useState(() => ({ ...newCampaign(), ...store.get('campaign', {}) }));
+  const campRef = useRef(camp); campRef.current = camp;
+  const [kase, setKase] = useState(() => casebookCase(campRef.current));
+  const [picker, setPicker] = useState(false); // the chapter list, once the campaign is done
+  const [chapterReport, setChapterReport] = useState(null); // { ch, results } after a chapter's 3rd case
   const [caseNo, setCaseNo] = useState(1);
   const [obs, setObs] = useState(emptyObs);
   const [selSheet, setSelSheet] = useState(-1);
@@ -2595,6 +2728,7 @@ function App() {
   useEffect(() => { engRef.current && engRef.current.setSelected(selSheet); }, [selSheet]);
   useEffect(() => { engRef.current && engRef.current.setTag(selRemedy); }, [selRemedy]);
   useEffect(() => { store.set('ledger', ledger); }, [ledger]);
+  useEffect(() => { store.set('campaign', camp); }, [camp]);
   useEffect(() => {
     if (mode !== 'audit' || !audit || report) return;
     const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
@@ -2602,9 +2736,22 @@ function App() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [mode, audit, report]);
 
+  const rules = (mode === 'casebook' && kase.rules) || null;
+  const oilLeft = rules && rules.moonOil != null ? Math.max(0, rules.moonOil - (stats.log.match(/U/g) || []).length) : null;
+  const letterOpen = mode === 'casebook' && !camp.done && camp.seen !== camp.ch && !intro && !chapterReport;
+  useEffect(() => { if (oilLeft === 0 && tool === 'uv') { setTool('hand'); toast('The moon-oil is spent for this case. The lens and the pipette still work.'); } }, [oilLeft]);
+  useEffect(() => { // the midnight bell: past the limit, the patron leaves and a new case is dealt
+    if (!rules || !rules.bell || result || sealing || letterOpen || intro || chapterReport || picker) return;
+    if (now - stats.start >= rules.bell * 1000) {
+      Sound.toll(); toast(`The midnight bell tolls. ${kase.patron} could not wait and has gone elsewhere. A new patron takes the chair.`, 'err');
+      loadCase(casebookCase(camp));
+    }
+  }, [now]);
+  const restartClock = () => setStats((s) => (s.reveals + s.drops + s.wrong ? s : { ...s, start: Date.now() }));
+
   function selectSheet(i) { if (sealingRef.current) return; setSelSheet(i); setSealNote(null); Sound.rustle(0.8); }
   function pickRemedy(r) { setSelRemedy(r); setSealNote(null); }
-  function pickTool(k) { if (k === tool) return; setTool(k); Sound.init(); if (k === 'hand') Sound.rustle(0.3); else Sound.clink(k === 'lens' ? 1 : k === 'uv' ? 0.92 : 1.12); if (L.mobile) setDrawer(null); }
+  function pickTool(k) { if (k === tool) return; if (k === 'uv' && oilLeft === 0) { toast('The moon-oil is spent for this case. The lens and the pipette still work.'); return; } setTool(k); Sound.init(); if (k === 'hand') Sound.rustle(0.3); else Sound.clink(k === 'lens' ? 1 : k === 'uv' ? 0.92 : 1.12); if (L.mobile) setDrawer(null); }
 
   function loadCase(k) {
     setKase(k); setObs(emptyObs()); setSelSheet(-1); setSelRemedy(null); setSealNote(null); setStats(newStats()); setSealing(false); setResult(null); setTool('hand');
@@ -2637,7 +2784,10 @@ function App() {
             store.set('daily', { key, res, log: stats.log, wrong: stats.wrong, streak: count, best: Math.max(st.best, count) });
           }
         }
-        else setLedger((l) => ({ solved: l.solved + 1, score: l.score + sc.total }));
+        else {
+          setLedger((l) => ({ solved: l.solved + 1, score: l.score + sc.total }));
+          if (kase.chapter != null && !camp.done && kase.chapter === camp.ch) setCamp((c) => ({ ...c, results: [...c.results, res].slice(0, 3) }));
+        }
       } else {
         setStats((s) => ({ ...s, wrong: s.wrong + 1, log: s.log + 'X' })); setSealing(false);
         setSealNote(harmful
@@ -2652,8 +2802,18 @@ function App() {
       if (idx >= audit.cases.length) { setReport(audit); setResult(null); return; }
       setAudit((a) => ({ ...a, idx })); setCaseNo(idx + 1); loadCase(audit.cases[idx]);
     } else if (mode === 'daily') { setResult(null); setDailyCard(store.get('daily', null));
-    } else { setCaseNo((n) => n + 1); loadCase(genCase(freeRng)); }
+    } else if (kase.chapter != null && !camp.done && camp.results.length >= 3) { setResult(null); setChapterReport({ ch: camp.ch, results: camp.results });
+    } else { setCaseNo((n) => n + 1); loadCase(casebookCase(camp)); }
   }
+  function finishChapter(replay) { // after the chapter report: replay it, or move on to the next chapter (or the end)
+    const { ch, results } = chapterReport; const total = results.reduce((a, r) => a + r.total, 0);
+    const best = { ...camp.best, [ch]: Math.max(camp.best[ch] || 0, total) };
+    const c = replay ? { ...camp, best, results: [] }
+      : camp.replaying ? { ...camp, best, results: [], done: true, replaying: false }
+      : ch + 1 < CHAPTERS.length ? { ...camp, best, ch: ch + 1, results: [] } : { ...camp, best, results: [], done: true };
+    setCamp(c); setChapterReport(null); setCaseNo(ledger.solved + 1); loadCase(casebookCase(c));
+  }
+  function replayChapter(ch) { const c = { ...camp, ch, results: [], done: false, seen: ch, replaying: true }; setChapterReport(null); setPicker(false); setCamp(c); setCaseNo(ledger.solved + 1); loadCase(casebookCase(c)); toast(`Chapter ${ch + 1}, ${CHAPTERS[ch].title}, is open again.`); }
   function setSeedInUrl(code) { try { const u = new URL(location.href); if (code) u.searchParams.set('seed', code); else u.searchParams.delete('seed'); history.replaceState(null, '', u); } catch (e) {} }
   function beginAudit(code) {
     setSeedInUrl(code.trim().toUpperCase());
@@ -2672,14 +2832,14 @@ function App() {
     }
     setDailyCard(done && done.key === key ? done : null);
   }
-  function backToCasebook() { setDailyCard(null); setMode('casebook'); setCaseNo(ledger.solved + 1); loadCase(genCase(freeRng)); }
-  function exitAudit() { setSeedInUrl(null); setMode('casebook'); setAudit(null); setReport(null); setCaseNo(ledger.solved + 1); loadCase(genCase(freeRng)); }
+  function backToCasebook() { setDailyCard(null); setMode('casebook'); setCaseNo(ledger.solved + 1); loadCase(casebookCase(camp)); }
+  function exitAudit() { setSeedInUrl(null); setMode('casebook'); setAudit(null); setReport(null); setCaseNo(ledger.solved + 1); loadCase(casebookCase(camp)); }
   function tagRemedy(r) { pickRemedy(r); Sound.rustle(0.5); toast('Remedy tag tied on: ' + r); }
 
   useEffect(() => {
     const onKey = (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-      if (intro || auditStart || report || confirmLeave) return;
+      if (intro || auditStart || report || confirmLeave || letterOpen || chapterReport || picker) return;
       if (e.key >= '1' && e.key <= '4') pickTool(TOOLS[+e.key - 1].k);
       else if (e.key === 'Escape') { if (tomeExp) setTomeExp(false); else if (tunerOpen) setTunerOpen(false); else pickTool('hand'); }
       else if (e.key === 't' || e.key === 'T') { if (L.mobile) setDrawer((d) => (d === 'tome' ? null : 'tome')); else setTomeExp((x) => !x); Sound.rustle(); }
@@ -2688,7 +2848,8 @@ function App() {
   });
 
   const drawerOpen = L.mobile ? drawer : null;
-  const caseLabel = mode === 'audit' ? `Audit case ${caseNo} of 3` : mode === 'daily' ? `Daily case #${caseNo}` : `Case ${caseNo}`;
+  const caseLabel = mode === 'audit' ? `Audit case ${caseNo} of 3` : mode === 'daily' ? `Daily case #${caseNo}`
+    : kase.chapter != null && !camp.done ? `Chapter ${kase.chapter + 1} · case ${Math.min(3, camp.results.length + (result ? 0 : 1))} of 3` : `Case ${caseNo}`;
   const toggleMute = () => { const m = !muted; setMuted(m); Sound.setMuted(m); if (!m) Sound.clink(); };
 
   return (
@@ -2736,15 +2897,16 @@ function App() {
       <div className="sr-only" aria-live="polite" role="status">{announce}</div>
 
       <Dossier L={L} kase={kase} caseLabel={caseLabel} selSheet={selSheet} setSel={selectSheet} selRemedy={selRemedy} setRemedy={pickRemedy} sealNote={sealNote}
-        onSeal={onSeal} sealing={sealing} stats={stats} now={now} sealRef={sealRef} open={drawerOpen === 'dossier'} inert={(L.mobile && drawerOpen !== 'dossier') || tomeExp ? '' : undefined} obs={obs} onHelp={() => { setDrawer(null); setIntro(true); }} />
+        onSeal={onSeal} sealing={sealing} stats={stats} now={now} rules={rules} oilLeft={oilLeft} chapter={mode === 'casebook' && !camp.done && kase.chapter != null ? kase.chapter : null} onChapters={mode === 'casebook' && camp.done ? () => { setDrawer(null); setPicker(true); } : null} sealRef={sealRef} open={drawerOpen === 'dossier'} inert={(L.mobile && drawerOpen !== 'dossier') || tomeExp ? '' : undefined} obs={obs} onHelp={() => { setDrawer(null); setIntro(true); }} />
       </main>
 
       <Tome L={L} expanded={tomeExp} setExpanded={setTomeExp} open={drawerOpen === 'tome'} inert={L.mobile && drawerOpen !== 'tome' && !tomeExp ? '' : undefined} obs={obs} onTagRemedy={tagRemedy} kase={kase} toast={toast} />
 
       <nav className="rack" aria-label="Brass instrument rack" inert={tomeExp ? '' : undefined}>
         {TOOLS.map((t, i) => (
-          <button key={t.k} className={'tool' + (tool === t.k ? ' on' : '')} onClick={() => pickTool(t.k)} title={t.hint} aria-pressed={tool === t.k}>
-            <kbd>{i + 1}</kbd><ToolSvg k={t.k} /><span>{t.name}</span>
+          <button key={t.k} className={'tool' + (tool === t.k ? ' on' : '') + (t.k === 'uv' && oilLeft === 0 ? ' spent' : '')} onClick={() => pickTool(t.k)} title={t.hint} aria-pressed={tool === t.k}
+            aria-label={t.k === 'uv' && oilLeft != null ? `${t.name}, ${oilLeft ? oilLeft + ' look' + (oilLeft > 1 ? 's' : '') + ' of oil left' : 'oil spent'}` : undefined}>
+            <kbd>{i + 1}</kbd><ToolSvg k={t.k} /><span>{t.name}</span>{t.k === 'uv' && oilLeft != null && <em className="oil" aria-hidden="true">{oilLeft ? '●'.repeat(oilLeft) : 'spent'}</em>}
           </button>
         ))}
       </nav>
@@ -2764,11 +2926,14 @@ function App() {
         <span className="msg">{toastMsg.m}</span>
         <button className="x" onClick={() => { clearTimeout(toastT.current); setToastMsg(null); }} aria-label="Dismiss notice">×</button>
       </div>}
-      {intro && <Intro onClose={() => { setIntro(false); store.set('seenIntro', true); Sound.init(); Sound.rustle(); }} />}
+      {intro && <Intro onClose={() => { setIntro(false); store.set('seenIntro', true); restartClock(); Sound.init(); Sound.rustle(); }} />}
       {auditStart && <AuditStart initialSeed={urlSeed} onBegin={beginAudit} onCancel={() => { setAuditStart(false); setSeedInUrl(null); }} />}
       {report && <AuditReport audit={report} onClose={exitAudit} onReplay={() => beginAudit(report.code)} />}
       {confirmLeave && <LeaveAudit done={audit ? audit.results.length : 0} onStay={() => setConfirmLeave(false)} onLeave={() => { setConfirmLeave(false); exitAudit(); if (leaveTo === 'daily') setTimeout(() => startDaily(true), 0); }} />}
       {dailyCard && <DailyCard d={dailyCard} now={now} onClose={backToCasebook} />}
+      {letterOpen && !auditStart && !report && <ChapterLetter ch={camp.ch} onClose={() => { setCamp((c) => ({ ...c, seen: c.ch })); restartClock(); Sound.rustle(); }} />}
+      {picker && <ChapterPicker camp={camp} onPick={replayChapter} onClose={() => setPicker(false)} />}
+      {chapterReport && <ChapterReport rep={chapterReport} camp={camp} onPick={replayChapter} onNext={() => finishChapter(false)} onReplay={() => finishChapter(true)} />}
     </div>
   );
 }
