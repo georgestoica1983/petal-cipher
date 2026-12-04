@@ -67,6 +67,13 @@ p,li,.hint,.tale,.lore,.cheer{text-wrap:pretty}
 .spacer{flex:1}
 .mode-toggle{display:flex;align-items:center;border:1px solid rgb(198 156 78 / .55);border-radius:var(--r-pill);padding:3px;background:rgb(0 0 0 / .3)}
 .mode-toggle button{border:0;background:transparent;color:var(--on-dark);font-size:var(--fs-sm);font-weight:700;min-height:36px;padding:0 var(--space-4);border-radius:var(--r-pill);white-space:nowrap;transition:background var(--dur-1) var(--ease-out),color var(--dur-1)}
+.daily .trail{font-size:26px;letter-spacing:2px;text-align:center;margin:var(--space-3) 0;word-break:break-all}
+.daily .scores{display:flex;justify-content:center;gap:var(--space-4);flex-wrap:wrap;margin:var(--space-2) 0}
+.daily .scores span{display:flex;flex-direction:column;align-items:center;font-size:var(--fs-xs);color:var(--ink-2)}
+.daily .scores b{font-size:var(--fs-lg);color:var(--ink)}
+.daily .streak{text-align:center;font-weight:700;margin:var(--space-2) 0}
+.daily .share-text{white-space:pre-wrap;font:var(--fs-xs)/1.5 ui-monospace,Menlo,monospace;background:rgb(0 0 0 / .05);border:1px dashed var(--line);padding:8px 10px;border-radius:var(--r-sm);user-select:all;margin:var(--space-2) 0}
+.daily .soft{text-align:center}
 .mode-toggle button:hover{color:var(--linen-hi);background:rgb(198 156 78 / .14)}
 .mode-toggle button.on{background:var(--honey);color:var(--ink)}
 .ledger{display:flex;align-items:baseline;gap:var(--space-2);font-size:var(--fs-sm);color:var(--on-dark);white-space:nowrap}
@@ -256,6 +263,7 @@ p,li,.hint,.tale,.lore,.cheer{text-wrap:pretty}
 .mobile .topbar{gap:4px;padding:0 var(--space-2)}
 .mobile .brand{flex:1 1 auto;min-width:0}
 .mobile .brand h1{font-size:var(--fs-lg);overflow:hidden;text-overflow:ellipsis}
+@media (max-width:420px){.mobile .topbar{gap:2px}.mobile .iconbtn{width:40px}.mobile .brand h1{font-size:16px}}
 .mobile .ailstrip{min-height:44px}
 .mobile .ledger b{font-size:var(--fs-md)}
 @media (max-width:540px){.mobile .ledger{display:none}}
@@ -615,6 +623,21 @@ function makeAudit(code) {
   const rng = mulberry32(seed);
   const groups = shuffle([0, 1, 2, 3, 4, 5, 6, 7], rng).slice(0, 3);
   return { code: code.trim().toUpperCase(), seed, cases: groups.map((g) => genCase(rng, g)), idx: 0, results: [] };
+}
+/* Daily case: the same case for everyone on a given local date. */
+const DAILY_EPOCH = Date.UTC(2026, 11, 1);
+const pad2 = (n) => String(n).padStart(2, '0');
+const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const keyDate = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const dailyNumber = (k) => { const d = keyDate(k); return Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - DAILY_EPOCH) / 86400000) + 1; };
+const prevDayKey = (k) => { const d = keyDate(k); d.setDate(d.getDate() - 1); return dayKey(d); };
+const makeDaily = (k) => genCase(mulberry32(hashStr('PETAL-CIPHER/daily/' + k)));
+const TRAIL = { L: '🔍', U: '🌙', P: '💧', X: '❌' };
+function dailyShareText(d) {
+  const r = d.res, url = location.origin + location.pathname;
+  return [`Petal-Cipher · Daily Case #${dailyNumber(d.key)}`, [...d.log].map((c) => TRAIL[c] || '').join('') + '✅',
+    `${r.proven ? 'Proven' : 'A lucky guess'} · ${d.wrong ? d.wrong + ' wrong seal' + (d.wrong > 1 ? 's' : '') : 'no wrong seals'} · ${r.total}/300`,
+    `🔥 ${d.streak}-day streak`, url].join('\n');
 }
 function weeklyCode() { const k = isoWeekKey(); return `PC-${k}-${(hashStr('royal-herbarium/' + k) % 0xfffff).toString(16).toUpperCase().padStart(5, '0')}`; }
 function scoreCase(st, endMs) {
@@ -2420,6 +2443,35 @@ function LeaveAudit({ onStay, onLeave, done }) {
   );
 }
 
+function DailyCard({ d, now, onClose }) {
+  const [copied, setCopied] = useState('');
+  const text = dailyShareText(d), r = d.res;
+  const mid = new Date(now); mid.setHours(24, 0, 0, 0); const left = Math.max(0, mid - now);
+  const hh = Math.floor(left / 3600000), mm = Math.floor((left % 3600000) / 60000);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setCopied('Copied. Paste it anywhere.'); }
+    catch (e) { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); setCopied('Copied. Paste it anywhere.'); } catch (e2) { setCopied('Copying failed. Select the text above instead.'); } ta.remove(); }
+    Sound.clink();
+  };
+  const share = async () => { try { await navigator.share({ text }); } catch (e) {} };
+  return (
+    <Modal onClose={onClose} labelledBy="daily-h" describedBy="daily-d" className="confirm daily">
+      <h2 id="daily-h">Daily Case #{dailyNumber(d.key)}</h2>
+      <p id="daily-d" className="soft">{keyDate(d.key).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}. You've sealed today's case.</p>
+      <div className="trail" aria-label={`Your path: ${[...d.log].map((c) => ({ L: 'lens', U: 'moon-lantern', P: 'pipette', X: 'wrong seal' }[c])).join(', ') || 'no inspections'}, then the seal.`}>{[...d.log].map((c) => TRAIL[c]).join('')}✅</div>
+      <div className="scores"><span><b>{r.acc}</b>accuracy</span><span><b>{r.eff}</b>{r.proven ? 'reasoning, proven' : 'reasoning, a guess'}</span><span><b>{r.spd}</b>speed</span><span className="total"><b>{r.total}</b>of 300</span></div>
+      <p className="streak"><span aria-hidden="true">🔥</span> {d.streak}-day streak{d.best > d.streak ? ` · best ${d.best}` : ''}</p>
+      <pre className="share-text" aria-label="Result to share">{text}</pre>
+      <div className="btns">
+        <button className="btn primary" onClick={copy}>Copy Result</button>
+        {typeof navigator.share === 'function' && <button className="btn" onClick={share}>Share…</button>}
+        <button className="btn" onClick={onClose}>Back to Casebook</button>
+      </div>
+      <p className="soft" role="status">{copied || `The next case arrives in ${hh} h ${mm} min.`}</p>
+    </Modal>
+  );
+}
+
 function AuditReport({ audit, onClose, onReplay }) {
   const total = audit.results.reduce((a, r) => a + r.total, 0);
   const rng = mulberry32(audit.seed ^ 0xa11ce);
@@ -2460,7 +2512,7 @@ function AuditReport({ audit, onClose, onReplay }) {
 }
 
 const emptyObs = () => [0, 1, 2].map(() => ({ ven: null, sig: null, sigColor: null, scent: null }));
-const newStats = () => ({ reveals: 0, drops: 0, waste: 0, wrong: 0, start: Date.now() });
+const newStats = () => ({ reveals: 0, drops: 0, waste: 0, wrong: 0, log: '', start: Date.now() });
 let freeRng = mulberry32((Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0);
 
 function App() {
@@ -2491,6 +2543,8 @@ function App() {
   const [report, setReport] = useState(null);
   const [sealNote, setSealNote] = useState(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [leaveTo, setLeaveTo] = useState('casebook');
+  const [dailyCard, setDailyCard] = useState(null); // today's stored daily result, when its card is open
   const [toastMsg, setToastMsg] = useState(null);
   const [now, setNow] = useState(Date.now());
   const toastT = useRef(0);
@@ -2506,11 +2560,11 @@ function App() {
     onObserve: (i, key) => {
       const sp = sheetSpecies(kaseRef.current.sheets[i]);
       setObs((prev) => { const n = prev.map((o) => ({ ...o })); if (key === 'ven') n[i].ven = sp.venation; else { n[i].sig = sp.sigil; n[i].sigColor = SIGIL_COLORS[sp.sigilColor][1]; } return n; });
-      setStats((s) => ({ ...s, reveals: s.reveals + 1 }));
+      setStats((s) => ({ ...s, reveals: s.reveals + 1, log: s.log + (key === 'ven' ? 'L' : 'U') }));
       setAnnounce(`Specimen ${ROMAN[i]}: ${key === 'ven' ? 'venation is ' + VENATIONS[sp.venation] : 'UV sigil is ' + SIGILS[sp.sigil]}.`);
     },
     onDrop: (i, scent) => {
-      setObs((prev) => { const repeat = scent != null && prev[i].scent != null; setStats((s) => ({ ...s, drops: s.drops + 1, waste: s.waste + (scent == null || repeat ? 1 : 0) })); if (scent == null) return prev; const n = prev.map((o) => ({ ...o })); n[i].scent = scent; return n; });
+      setObs((prev) => { const repeat = scent != null && prev[i].scent != null; setStats((s) => ({ ...s, drops: s.drops + 1, waste: s.waste + (scent == null || repeat ? 1 : 0), log: s.log + 'P' })); if (scent == null) return prev; const n = prev.map((o) => ({ ...o })); n[i].scent = scent; return n; });
       setAnnounce(scent == null ? `No reaction on specimen ${ROMAN[i]}. Aim the pipette at a petal.` : `Specimen ${ROMAN[i]}: scent is ${SCENTS[scent]}.`);
     },
   };
@@ -2567,9 +2621,18 @@ function App() {
         const res = { ...sc, latin: target.latin, common: target.common, remedy: target.remedy };
         setResult(res);
         if (mode === 'audit' && audit) setAudit((a) => ({ ...a, results: [...a.results, res] }));
+        if (mode === 'daily') {
+          const key = kase.dailyKey, prev = store.get('daily', null);
+          if (!prev || prev.key !== key) { // only the first solve of the day counts
+            const st = store.get('dailyStreak', { last: null, count: 0, best: 0 });
+            const count = st.last === prevDayKey(key) ? st.count + 1 : st.last === key ? st.count : 1;
+            store.set('dailyStreak', { last: key, count, best: Math.max(st.best, count) });
+            store.set('daily', { key, res, log: stats.log, wrong: stats.wrong, streak: count, best: Math.max(st.best, count) });
+          }
+        }
         else setLedger((l) => ({ solved: l.solved + 1, score: l.score + sc.total }));
       } else {
-        setStats((s) => ({ ...s, wrong: s.wrong + 1 })); setSealing(false);
+        setStats((s) => ({ ...s, wrong: s.wrong + 1, log: s.log + 'X' })); setSealing(false);
         setSealNote(harmful
           ? `The wax curdles. That remedy eases the ailment, but the tome forbids it for ${CONDITIONS[kase.clue.cond].name}, and ${kase.patron} is one of them. Choose again; there's no rush.`
           : 'Not quite yet. The wax didn\'t take, so the sheet or the remedy doesn\'t match. Compare your slips with the tome and try again; there\'s no rush.');
@@ -2581,6 +2644,7 @@ function App() {
       const idx = audit.idx + 1;
       if (idx >= audit.cases.length) { setReport(audit); setResult(null); return; }
       setAudit((a) => ({ ...a, idx })); setCaseNo(idx + 1); loadCase(audit.cases[idx]);
+    } else if (mode === 'daily') { setResult(null); setDailyCard(store.get('daily', null));
     } else { setCaseNo((n) => n + 1); loadCase(genCase(freeRng)); }
   }
   function setSeedInUrl(code) { try { const u = new URL(location.href); if (code) u.searchParams.set('seed', code); else u.searchParams.delete('seed'); history.replaceState(null, '', u); } catch (e) {} }
@@ -2588,6 +2652,14 @@ function App() {
     setSeedInUrl(code.trim().toUpperCase());
     const a = makeAudit(code); setAudit(a); setMode('audit'); setAuditStart(false); setCaseNo(1); loadCase(a.cases[0]); setReport(null); Sound.chime();
   }
+  function startDaily(force) {
+    if (mode === 'audit' && force !== true) { setLeaveTo('daily'); setConfirmLeave(true); return; }
+    const key = dayKey(), k = { ...makeDaily(key), dailyKey: key };
+    setSeedInUrl(null); setMode('daily'); setAudit(null); setReport(null); setCaseNo(dailyNumber(key)); loadCase(k); setDrawer(null);
+    const done = store.get('daily', null);
+    setDailyCard(done && done.key === key ? done : null);
+  }
+  function backToCasebook() { setDailyCard(null); setMode('casebook'); setCaseNo(ledger.solved + 1); loadCase(genCase(freeRng)); }
   function exitAudit() { setSeedInUrl(null); setMode('casebook'); setAudit(null); setReport(null); setCaseNo(ledger.solved + 1); loadCase(genCase(freeRng)); }
   function tagRemedy(r) { pickRemedy(r); Sound.rustle(0.5); toast('Remedy tag tied on: ' + r); }
 
@@ -2603,7 +2675,7 @@ function App() {
   });
 
   const drawerOpen = L.mobile ? drawer : null;
-  const caseLabel = mode === 'audit' ? `Audit case ${caseNo} of 3` : `Case ${caseNo}`;
+  const caseLabel = mode === 'audit' ? `Audit case ${caseNo} of 3` : mode === 'daily' ? `Daily case #${caseNo}` : `Case ${caseNo}`;
   const toggleMute = () => { const m = !muted; setMuted(m); Sound.setMuted(m); if (!m) Sound.clink(); };
 
   return (
@@ -2614,14 +2686,16 @@ function App() {
         <div className="spacer" />
         {!L.mobile && (
           <div className="mode-toggle" role="group" aria-label="Game mode">
-            <button className={mode === 'casebook' ? 'on' : ''} aria-pressed={mode === 'casebook'} onClick={() => mode === 'audit' && setConfirmLeave(true)}>Casebook</button>
+            <button className={mode === 'casebook' ? 'on' : ''} aria-pressed={mode === 'casebook'} onClick={() => (mode === 'audit' ? (setLeaveTo('casebook'), setConfirmLeave(true)) : mode === 'daily' && backToCasebook())}>Casebook</button>
+            <button className={mode === 'daily' ? 'on' : ''} aria-pressed={mode === 'daily'} onClick={() => mode !== 'daily' && startDaily()}>Daily Case</button>
             <button className={mode === 'audit' ? 'on' : ''} aria-pressed={mode === 'audit'} onClick={() => mode !== 'audit' && setAuditStart(true)}>Weekly Royal Herbarium Audit</button>
           </div>
         )}
-        <div className="ledger" aria-live="polite">{mode === 'audit' && audit ? <><b>{audit.results.reduce((a, r) => a + r.total, 0)}</b><em>of 900 in the audit</em></> : <><b>{ledger.score.toLocaleString()}</b><em>in the ledger{!L.mobile && `, ${ledger.solved} sealed`}</em></>}</div>
+        <div className="ledger" aria-live="polite">{mode === 'audit' && audit ? <><b>{audit.results.reduce((a, r) => a + r.total, 0)}</b><em>of 900 in the audit</em></> : mode === 'daily' ? <><b>#{caseNo}</b><em>daily case</em></> : <><b>{ledger.score.toLocaleString()}</b><em>in the ledger{!L.mobile && `, ${ledger.solved} sealed`}</em></>}</div>
         {L.mobile && <>
           <button className={'iconbtn' + (drawerOpen === 'dossier' ? ' on' : '')} aria-expanded={drawerOpen === 'dossier'} onClick={() => { setDrawer(drawerOpen === 'dossier' ? null : 'dossier'); Sound.rustle(); }} aria-label="Dossier">{I.scroll}</button>
           <button className={'iconbtn' + (drawerOpen === 'tome' ? ' on' : '')} aria-expanded={drawerOpen === 'tome'} onClick={() => { setDrawer(drawerOpen === 'tome' ? null : 'tome'); Sound.rustle(); }} aria-label="Folklore Tome">{I.book}</button>
+          <button className={'iconbtn w' + (mode === 'daily' ? ' on' : '')} onClick={() => (mode === 'daily' ? backToCasebook() : startDaily())} aria-label={mode === 'daily' ? 'Back to the Casebook' : 'Daily Case'} aria-pressed={mode === 'daily'} title="Daily Case">D</button>
           <button className={'iconbtn w' + (mode === 'audit' ? ' on' : '')} onClick={() => (mode === 'audit' ? setConfirmLeave(true) : setAuditStart(true))} aria-label="Weekly Royal Herbarium Audit" title="Weekly Royal Herbarium Audit">W</button>
         </>}
         {!L.mobile && <button className="iconbtn" onClick={() => setIntro(true)} aria-label="How to play" title="How to play">{I.help}</button>}
@@ -2668,7 +2742,7 @@ function App() {
           <div className="cheer">{result.total >= 260 ? 'Masterful work. The Guild is delighted.' : result.total >= 190 ? 'Well reasoned. Your patron rests easy tonight.' : 'Cured and sealed. Every case sharpens the eye.'}</div>
           <div className="what"><i translate="no">{result.latin}</i>, cured with {result.remedy}</div>
           <div className="scores"><span><b>{result.acc}</b>accuracy</span><span><b>{result.eff}</b>{result.proven ? 'reasoning, proven' : 'reasoning, a guess'}</span><span><b>{result.spd}</b>speed</span><span className="total"><b>{result.total}</b>of 300</span></div>
-          <button className="btn primary" autoFocus={!L.mobile} onClick={nextCase}>{mode === 'audit' && audit && audit.idx >= 2 ? 'See Audit Results' : 'Next Case'}</button>
+          <button className="btn primary" autoFocus={!L.mobile} onClick={nextCase}>{mode === 'audit' && audit && audit.idx >= 2 ? 'See Audit Results' : mode === 'daily' ? 'See Daily Result' : 'Next Case'}</button>
         </div>
       )}
 
@@ -2680,7 +2754,8 @@ function App() {
       {intro && <Intro onClose={() => { setIntro(false); store.set('seenIntro', true); Sound.init(); Sound.rustle(); }} />}
       {auditStart && <AuditStart initialSeed={urlSeed} onBegin={beginAudit} onCancel={() => { setAuditStart(false); setSeedInUrl(null); }} />}
       {report && <AuditReport audit={report} onClose={exitAudit} onReplay={() => beginAudit(report.code)} />}
-      {confirmLeave && <LeaveAudit done={audit ? audit.results.length : 0} onStay={() => setConfirmLeave(false)} onLeave={() => { setConfirmLeave(false); exitAudit(); }} />}
+      {confirmLeave && <LeaveAudit done={audit ? audit.results.length : 0} onStay={() => setConfirmLeave(false)} onLeave={() => { setConfirmLeave(false); exitAudit(); if (leaveTo === 'daily') setTimeout(() => startDaily(true), 0); }} />}
+      {dailyCard && <DailyCard d={dailyCard} now={now} onClose={backToCasebook} />}
     </div>
   );
 }
