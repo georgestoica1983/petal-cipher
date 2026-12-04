@@ -131,6 +131,9 @@ p,li,.hint,.tale,.lore,.cheer{text-wrap:pretty}
 .stag.sel .num{background:var(--honey)}
 .slot{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:var(--fs-xs);line-height:1.1;color:var(--ink);padding:2px}
 .slot+.slot{border-left:1px solid var(--line)}
+.clue{margin:var(--space-2) 0;padding:6px 8px;border-left:3px solid var(--honey,#C69C4E);background:rgb(198 156 78 / .1);font-size:var(--fs-sm);line-height:1.35}
+.clue span{display:block;font-size:var(--fs-xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.clue.forger{border-left-color:#7d2b30;background:rgb(125 43 48 / .08)}
 .slot svg{width:16px;height:16px;flex:none}
 .slot .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-weight:700}
 .slot.unk{color:var(--ink-2);background:var(--linen-lo)}
@@ -197,6 +200,7 @@ p,li,.hint,.tale,.lore,.cheer{text-wrap:pretty}
 .sitem .nm i{display:block;font-family:var(--font-heading);font-size:var(--fs-md);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sitem .nm span{font-size:var(--fs-xs);color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 .sitem .ic{display:flex;gap:3px}
+.treats.warn b{color:#7d2b30}
 .sitem .ic svg{width:14px;height:14px}
 .count{font-size:var(--fs-xs);color:var(--ink-2)}
 .count b{color:var(--sage-deep);font-variant-numeric:tabular-nums lining-nums}
@@ -551,23 +555,51 @@ const CATALOG = (() => {
   return out;
 })();
 
+/* Each species also eases the ailment of the next species in its trio, so every ailment in a
+   trio is treated by 2 look-alikes. Each also carries a warning ("never for"), distinct within its trio. */
+const CONDITIONS = [
+  { name: 'the newly bereaved', tale: 'They buried a brother at Michaelmas, not six weeks gone.' },
+  { name: 'those born under a waning moon', tale: 'The parish register records their birth under a waning moon.' },
+  { name: 'the faint of heart', tale: 'The physician warns that their heart is faint and flutters on the stair.' },
+  { name: 'those who dig graves', tale: 'They have dug graves for the parish these twenty years.' },
+  { name: 'drinkers of strong spirits', tale: 'They take a gill of gin each night, "against the chill".' },
+  { name: 'those wed within the year', tale: 'They were wed at Candlemas, not a year since.' },
+];
+CATALOG.forEach((sp) => { const g = sp.group, i = sp.id - g * 3; sp.also = CATALOG[g * 3 + (i + 1) % 3].symptom; sp.harm = (g + i * 2) % 6; });
+const treats = (sp, sym) => sp.symptom === sym || sp.also === sym;
+const TRAITS = ['venation', 'sigil', 'scent'];
+// a sheet's marks: a forged sheet copies 2 of the true cure's marks, never all 3
+const sheetSpecies = (sh) => (sh.forged ? { ...CATALOG[sh.speciesId], ...sh.forged, forged: true } : CATALOG[sh.speciesId]);
 const PATRONS = ['Widow Agatha Thorne', 'Elias Fennimore', 'Miss Clementine Rook', 'Bartholomew Ashby', 'Old Mother Gethin', 'Tobias Wren', 'Lady Honoria Vane', 'Silas Merrow', 'Dorothea Blackmoor', 'Ezekiel Pell', 'Mistress Ivy Calder', 'Cornelius Hask', 'Rosalind Quaile', 'Jedediah Lark'];
 const VILLAGES = ['Hollowmere', 'Wychcombe', 'Saint Bride-under-Fell', 'Cinderford Marsh', 'Little Gravesend', 'Ashwell Priory', 'Morrow Green', 'Fennick Hythe'];
 const ARCHIVISTS = ['Prof. Hesper Quillfeather', 'A. Mandrake-Lowe', 'Sister Bryony of Ashwell', 'Dr. Corvin Tallowmere', 'Lady Euphemia Rusk', 'Thaddeus Nightjar', 'M. Verbena Coil', 'Archivist Oriel Fane', 'Rev. Ambrose Hollin', 'Juniper Saltmarsh', 'Percival Gloam', 'Odessa Brackenridge'];
 
 function genCase(rng, gi) {
   if (gi == null) gi = Math.floor(rng() * GROUPS.length);
-  const ti = Math.floor(rng() * 3);
-  const ids = [gi * 3, gi * 3 + 1, gi * 3 + 2];
+  const trio = [0, 1, 2].map((k) => CATALOG[gi * 3 + k]);
+  const j = Math.floor(rng() * 3), symptom = trio[j].symptom;
+  const pair = [trio[j], trio[(j + 2) % 3]]; // the 2 look-alikes that ease this ailment
+  const ti = rng() < 0.5 ? 0 : 1;
+  const target = pair[ti], twin = pair[1 - ti], third = trio.find((x) => x !== target && x !== twin);
+  // the clue that tells the 2 candidates apart: a fact about the patron, or a mark remembered from an earlier sprig
+  let clue;
+  if (rng() < 0.55) clue = { kind: 'harm', cond: twin.harm };
+  else { const ts = TRAITS.filter((t) => target[t] !== twin[t]); const t = ts[Math.floor(rng() * ts.length)]; clue = { kind: 'trait', trait: t, value: target[t] }; }
+  let forged = null;
+  if (rng() < 0.4) {
+    const t = TRAITS[Math.floor(rng() * 3)]; const opts = [0, 1, 2, 3].filter((v) => v !== target[t]);
+    forged = { venation: target.venation, sigil: target.sigil, scent: target.scent, [t]: opts[Math.floor(rng() * opts.length)] };
+  }
+  const list = [target, twin, third];
   const order = shuffle([0, 1, 2], rng);
-  const sheets = order.map((k) => ({ speciesId: ids[k], seed: Math.floor(rng() * 1e9) }));
-  const target = CATALOG[ids[ti]];
-  const others = CATALOG.filter((s) => s.group !== gi);
+  const sheets = order.map((k) => ({ speciesId: list[k].id, seed: Math.floor(rng() * 1e9), forged: k === 2 ? forged : null }));
+  const others = CATALOG.filter((x) => x.group !== gi && treats(x, symptom));
   const extra = others[Math.floor(rng() * others.length)];
-  const remedies = shuffle([target.remedy, CATALOG[ids[(ti + 1) % 3]].remedy, CATALOG[ids[(ti + 2) % 3]].remedy, extra.remedy], rng);
+  const remedies = shuffle([target.remedy, twin.remedy, third.remedy, extra.remedy], rng);
   return {
-    uid: Math.floor(rng() * 1e9), group: gi, targetId: target.id, sheets, correctSheet: order.indexOf(ti), remedies,
-    patron: PATRONS[Math.floor(rng() * PATRONS.length)], village: VILLAGES[Math.floor(rng() * VILLAGES.length)], symptom: target.symptom,
+    uid: Math.floor(rng() * 1e9), group: gi, targetId: target.id, twinId: twin.id, sheets, correctSheet: order.indexOf(0), remedies,
+    patron: PATRONS[Math.floor(rng() * PATRONS.length)], village: VILLAGES[Math.floor(rng() * VILLAGES.length)], symptom,
+    clue, forgery: !!forged, harmRemedy: clue.kind === 'harm' ? twin.remedy : null,
   };
 }
 function isoWeekKey(d = new Date()) {
@@ -589,10 +621,11 @@ function scoreCase(st, endMs) {
   const secs = (endMs - st.start) / 1000;
   const acc = Math.max(0, 100 - 40 * st.wrong);
   const used = st.reveals + st.drops;
-  // Ideal: 2–4 decisive inspections. Sealing on a blind guess is not "efficient".
-  const eff = used < 2 ? 50 : Math.round(clamp(100 - Math.max(0, used - 4) * 12 - st.waste * 6, 0, 100));
+  // Reasoning: was the sheet proven (every other sheet ruled out by an observed mark) before the seal?
+  // A proven seal scores high, less for many extra inspections or wasted drops; a lucky guess scores low.
+  const eff = st.proven ? Math.round(clamp(100 - Math.max(0, used - 5) * 8 - st.waste * 8, 40, 100)) : 35;
   const spd = Math.round(clamp(100 - Math.max(0, secs - 40) * 0.75, 0, 100));
-  return { acc, eff, spd, total: acc + eff + spd, secs: Math.round(secs) };
+  return { acc, eff, spd, total: acc + eff + spd, secs: Math.round(secs), proven: !!st.proven };
 }
 
 /* =====================================================================
@@ -1215,7 +1248,7 @@ function createEngine(main, fx, cb) {
     if (!E.L || !E.kase) return;
     const dpr = E.dpr;
     E.sheets = E.kase.sheets.map((sh, i) => {
-      const sp = CATALOG[sh.speciesId]; const lay = layoutSpecimen(sp, sh.seed); const s = E.L.sheets[i]; const k = s.w / 300;
+      const sp = sheetSpecies(sh); const lay = layoutSpecimen(sp, sh.seed); const s = E.L.sheets[i]; const k = s.w / 300;
       const mk = (scale) => { const c = document.createElement('canvas'); c.width = Math.ceil(300 * scale); c.height = Math.ceil(420 * scale); const x = c.getContext('2d'); x.scale(scale, scale); return [c, x]; };
       const base1 = k * dpr; let hiS = k * dpr * ZOOM; if (420 * hiS > 2600) hiS = 2600 / 420;
       const [base, bx] = mk(base1); drawSheetBase(bx, sp, lay, i);
@@ -2116,7 +2149,7 @@ function Tome({ L, expanded, setExpanded, open, obs, onTagRemedy, kase, inert })
   const tog = (arr, set, v) => { set(arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]); Sound.rustle(0.35); };
   const list = CATALOG.filter((s) => {
     if (q && !(s.latin + ' ' + s.common + ' ' + s.remedy + ' ' + GROUPS[s.group].surface).toLowerCase().includes(q.toLowerCase())) return false;
-    if (sym.length && !sym.includes(s.symptom)) return false;
+    if (sym.length && !sym.some((y) => treats(s, y))) return false;
     if (ven.length && !ven.includes(s.venation)) return false;
     if (sig.length && !sig.includes(s.sigil)) return false;
     if (sc.length && !sc.includes(s.scent)) return false;
@@ -2199,7 +2232,8 @@ function Tome({ L, expanded, setExpanded, open, obs, onTagRemedy, kase, inert })
                       <div className="row"><VenIcon v={sp.venation} /> {VENATIONS[sp.venation]}</div>
                       <div className="row"><SigIcon s={sp.sigil} c={SIGIL_COLORS[sp.sigilColor][1]} /> {SIGILS[sp.sigil]} <span className="soft">({SIGIL_COLORS[sp.sigilColor][0]})</span></div>
                       <div className="row"><ScentIcon c={sp.scent} /> {SCENTS[sp.scent]}</div>
-                      <div className="treats"><b>Treats</b> {SYMPTOMS[sp.symptom].name}</div>
+                      <div className="treats"><b>Treats</b> {SYMPTOMS[sp.symptom].name}; <b>also eases</b> {SYMPTOMS[sp.also].name}</div>
+                      <div className="treats warn"><b>Never for</b> {CONDITIONS[sp.harm].name}</div>
                       <div className="rem"><span aria-hidden="true">℞ </span>{sp.remedy}</div>
                       <div className="lore">{sp.lore}</div>
                       {kase && kase.remedies.includes(sp.remedy) && <button className="tagbtn" onClick={() => onTagRemedy(sp.remedy)}>Tie This Remedy to the Dossier</button>}
@@ -2231,7 +2265,10 @@ function Dossier({ L, kase, caseLabel, selSheet, setSel, selRemedy, setRemedy, o
         <div className="village">of {kase.village}</div>
         <p className="tale">{sym.tale(kase.patron)}</p>
         <p className="ailment"><span>Afflicted with</span>{sym.name}</p>
-        <p className="hint">3 look-alikes lie on your desk: {g.surface.toLowerCase()}. Only one is the true cure. Find it in the tome, then confirm it with your instruments, at your own pace.</p>
+        <p className="clue"><span>Of note</span>{kase.clue.kind === 'harm' ? CONDITIONS[kase.clue.cond].tale
+          : <>A herbalist's sprig eased them a little before it crumbled. {kase.clue.trait === 'venation' ? <>Under a lens its veins ran in a <b>{VENATIONS[kase.clue.value]}</b>.</> : kase.clue.trait === 'sigil' ? <>Under the moon it woke a <b>{SIGILS[kase.clue.value]}</b>.</> : <>Crushed, it smelled of <b>{SCENTS[kase.clue.value]}</b>.</>}</>}</p>
+        {kase.forgery && <p className="clue forger"><span>Beware</span>A forger has slipped a counterfeit among these sheets. It copies 2 of the true marks, never all 3.</p>}
+        <p className="hint">3 look-alikes lie on your desk: {g.surface.toLowerCase()}. In the tome, 2 of them ease this ailment. Let the note above tell you which is the cure, then prove its sheet by ruling out the others with your instruments.</p>
         <div className="evidence"><div className="lab"><span>Evidence gathered</span><b>{found} of 9</b></div><div className="track" role="progressbar" aria-valuemin="0" aria-valuemax="9" aria-valuenow={found} aria-label="Evidence gathered"><i style={{ transform: `scaleX(${found / 9})` }} /></div></div>
         <ol className="steps">
           <li className={selSheet >= 0 ? 'done' : ''}><span className="n">1</span><div>
@@ -2336,15 +2373,15 @@ function Intro({ onClose }) {
       </header>
       <p className="lede">Each patron's affliction is cured by a single pressed flower. But forgers and fate have laid 3 look-alike sheets upon your desk, and only one is true.</p>
       <ol className="method">
-        <li><span className="n" aria-hidden="true">1</span><div><b>Read the dossier.</b> Note what afflicts your patron.</div></li>
-        <li><span className="n" aria-hidden="true">2</span><div><b>Consult the tome.</b> Tick that symptom. Of the species left, one looks like the flowers on your desk: learn its hidden marks and its remedy.</div></li>
-        <li><span className="n" aria-hidden="true">3</span><div><b>Examine the sheets.</b> Each pair of look-alikes shares one secret, so you will need more than one instrument.
+        <li><span className="n" aria-hidden="true">1</span><div><b>Read the dossier.</b> Note what afflicts your patron, and the note beneath it.</div></li>
+        <li><span className="n" aria-hidden="true">2</span><div><b>Consult the tome.</b> Tick that symptom. 2 look-alikes ease it. The note tells them apart: a mark someone remembers, or a fact about the patron that one herb is <i>never</i> given for.</div></li>
+        <li><span className="n" aria-hidden="true">3</span><div><b>Prove the sheet.</b> Rule out the other sheets with your instruments. Each pair of look-alikes shares one secret, and forgers copy 2 marks, so one glance is never proof.
           <ul className="instruments">{tools.map(([k, name, what]) => <li key={k}><ToolSvg k={k} /><span><b>{name}</b> reveals {what}</span></li>)}</ul>
         </div></li>
         <li><span className="n" aria-hidden="true">4</span><div><b>Seal the cure.</b> Choose the true sheet and its remedy tag, then pour the wax.</div></li>
       </ol>
       <footer className="letter-foot">
-        <p className="keys">Keys: <kbd>1</kbd>–<kbd>4</kbd> pick up an instrument, <kbd>T</kbd> opens the tome, <kbd>Esc</kbd> puts it down. With an instrument in hand, press a sheet's slip to use it there. Fewer inspections and quicker seals earn a better ledger.</p>
+        <p className="keys">Keys: <kbd>1</kbd>–<kbd>4</kbd> pick up an instrument, <kbd>T</kbd> opens the tome, <kbd>Esc</kbd> puts it down. With an instrument in hand, press a sheet's slip to use it there. A sheet proven before you seal earns a better ledger than a lucky guess.</p>
         <button className="btn primary" onClick={onClose}>Begin the First Case</button>
       </footer>
     </Modal>
@@ -2397,13 +2434,13 @@ function AuditReport({ audit, onClose, onReplay }) {
       <button className="closex" onClick={onClose} aria-label="Back to casebook">×</button>
       <h2 id="report-h">Audit Sealed</h2>
       <div className="sub">3 patrons cured. You scored <span className="fig">{total}</span> of <span className="fig">900</span>{isBest && prev > 0 ? ', a new personal best on this seed' : ''}, placing <span className="fig">{rank}</span> of <span className="fig">{rows.length}</span> archivists on seed <span className="fig">{audit.code}</span>.</div>
-      <div className="legend" aria-hidden="true"><span><i style={{ background: 'var(--chart-accuracy)' }} />Taxonomic accuracy</span><span><i style={{ background: 'var(--chart-efficiency)' }} />Inspection efficiency</span><span><i style={{ background: 'var(--chart-speed)' }} />Speed</span></div>
+      <div className="legend" aria-hidden="true"><span><i style={{ background: 'var(--chart-accuracy)' }} />Taxonomic accuracy</span><span><i style={{ background: 'var(--chart-efficiency)' }} />Sound reasoning</span><span><i style={{ background: 'var(--chart-speed)' }} />Speed</span></div>
       <div className="cases">
         {audit.results.map((r, i) => (
-          <div className="case-row" key={i} role="group" aria-label={`Case ${ROMAN[i]}, ${r.latin}: accuracy ${r.acc}, efficiency ${r.eff}, speed ${r.spd}, total ${r.total} of 300`}>
+          <div className="case-row" key={i} role="group" aria-label={`Case ${ROMAN[i]}, ${r.latin}: accuracy ${r.acc}, reasoning ${r.eff}, speed ${r.spd}, total ${r.total} of 300`}>
             <span className="nm">{ROMAN[i]}. <i translate="no">{r.latin}</i></span><span className="tot">{r.total}<span className="of"> / 300</span></span>
             <div className="stack" aria-hidden="true"><i style={{ width: `${r.acc / 3}%`, background: 'var(--chart-accuracy)' }} /><i style={{ width: `${r.eff / 3}%`, background: 'var(--chart-efficiency)' }} /><i style={{ width: `${r.spd / 3}%`, background: 'var(--chart-speed)' }} /></div>
-            <div className="vals"><span>Accuracy <b>{r.acc}</b></span><span>Efficiency <b>{r.eff}</b></span><span>Speed <b>{r.spd}</b></span></div>
+            <div className="vals"><span>Accuracy <b>{r.acc}</b></span><span>Reasoning <b>{r.eff}</b></span><span>Speed <b>{r.spd}</b></span></div>
           </div>
         ))}
       </div>
@@ -2467,7 +2504,7 @@ function App() {
   handlers.current = {
     onSelect: (i) => selectSheet(i),
     onObserve: (i, key) => {
-      const sp = CATALOG[kaseRef.current.sheets[i].speciesId];
+      const sp = sheetSpecies(kaseRef.current.sheets[i]);
       setObs((prev) => { const n = prev.map((o) => ({ ...o })); if (key === 'ven') n[i].ven = sp.venation; else { n[i].sig = sp.sigil; n[i].sigColor = SIGIL_COLORS[sp.sigilColor][1]; } return n; });
       setStats((s) => ({ ...s, reveals: s.reveals + 1 }));
       setAnnounce(`Specimen ${ROMAN[i]}: ${key === 'ven' ? 'venation is ' + VENATIONS[sp.venation] : 'UV sigil is ' + SIGILS[sp.sigil]}.`);
@@ -2518,18 +2555,24 @@ function App() {
     try { el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) {}
     const r = el.getBoundingClientRect();
     const target = CATALOG[kase.targetId]; const success = selSheet === kase.correctSheet && selRemedy === target.remedy;
+    const KEY = { venation: 'ven', sigil: 'sig', scent: 'scent' };
+    const clash = (k) => TRAITS.some((t) => obs[k][KEY[t]] != null && obs[k][KEY[t]] !== target[t]);
+    const proven = !clash(selSheet) && [0, 1, 2].every((k) => k === selSheet || clash(k));
+    const harmful = kase.harmRemedy && selRemedy === kase.harmRemedy;
     setSealing(true); setSealNote(null); setTool('hand');
     const track = () => { const q = el.getBoundingClientRect(); return q.width ? { x: q.left + q.width / 2, y: q.top + q.height / 2 } : null; };
     engRef.current.startSeal(r.left + r.width / 2, r.top + r.height / 2, success, (ok) => {
       if (ok) {
-        const sc = scoreCase(stats, Date.now());
+        const sc = scoreCase({ ...stats, proven }, Date.now());
         const res = { ...sc, latin: target.latin, common: target.common, remedy: target.remedy };
         setResult(res);
         if (mode === 'audit' && audit) setAudit((a) => ({ ...a, results: [...a.results, res] }));
         else setLedger((l) => ({ solved: l.solved + 1, score: l.score + sc.total }));
       } else {
         setStats((s) => ({ ...s, wrong: s.wrong + 1 })); setSealing(false);
-        setSealNote('Not quite yet. The wax didn\'t take, so the sheet or the remedy doesn\'t match. Compare your slips with the tome and try again; there\'s no rush.');
+        setSealNote(harmful
+          ? `The wax curdles. That remedy eases the ailment, but the tome forbids it for ${CONDITIONS[kase.clue.cond].name}, and ${kase.patron} is one of them. Choose again; there's no rush.`
+          : 'Not quite yet. The wax didn\'t take, so the sheet or the remedy doesn\'t match. Compare your slips with the tome and try again; there\'s no rush.');
       }
     }, track);
   }
@@ -2624,7 +2667,7 @@ function App() {
           <h3>Case Sealed</h3>
           <div className="cheer">{result.total >= 260 ? 'Masterful work. The Guild is delighted.' : result.total >= 190 ? 'Well reasoned. Your patron rests easy tonight.' : 'Cured and sealed. Every case sharpens the eye.'}</div>
           <div className="what"><i translate="no">{result.latin}</i>, cured with {result.remedy}</div>
-          <div className="scores"><span><b>{result.acc}</b>accuracy</span><span><b>{result.eff}</b>efficiency</span><span><b>{result.spd}</b>speed</span><span className="total"><b>{result.total}</b>of 300</span></div>
+          <div className="scores"><span><b>{result.acc}</b>accuracy</span><span><b>{result.eff}</b>{result.proven ? 'reasoning, proven' : 'reasoning, a guess'}</span><span><b>{result.spd}</b>speed</span><span className="total"><b>{result.total}</b>of 300</span></div>
           <button className="btn primary" autoFocus={!L.mobile} onClick={nextCase}>{mode === 'audit' && audit && audit.idx >= 2 ? 'See Audit Results' : 'Next Case'}</button>
         </div>
       )}
